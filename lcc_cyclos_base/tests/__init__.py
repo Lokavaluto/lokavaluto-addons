@@ -6,3 +6,4 @@ from . import test_cyclos_credentials_access
 from . import test_cyclos_remote_calls
 from . import test_cyclos_wallet_archive
 from . import test_cyclos_create_response_access
+from . import test_res_alt_currency
