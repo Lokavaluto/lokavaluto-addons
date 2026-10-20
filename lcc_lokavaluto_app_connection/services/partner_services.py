@@ -505,8 +505,9 @@ class PartnerService(Component):
     def is_transaction_allowed(self, partner_is_transaction_allowed_get_params):
         """Check that transaction is allowed between sender and recipient, based on wallet restriction rules."""
         Wallet = self.env["res.wallet"]
-        sender_wallet = Wallet.get_by_name(
-            partner_is_transaction_allowed_get_params.sender_wallet_ident,
+        sender_wallet = Wallet._get_sender_wallet(
+            self.env.user.partner_id,
+            wallet_ref=partner_is_transaction_allowed_get_params.sender_wallet_ident,
         )
         recipient_wallet = Wallet.get_by_name(
             partner_is_transaction_allowed_get_params.recipient_wallet_ident,
@@ -656,19 +657,11 @@ class PartnerService(Component):
         _logger.debug(f"recipients: {recipients}")
 
         if apply_restriction_rules:
-            sender_partner = self.env.user.partner_id
-            if sender_wallet_ident:
-                sender_wallet = rpb.get_by_name(
-                    name=sender_wallet_ident,
-                )
-            else:
-                sender_wallet = sender_partner.lcc_backend_ids.filtered(
-                    lambda p: p.alt_currency_id.uri in currency_uris
-                )
-                if len(sender_wallet) > 1:
-                    raise MissingError(
-                        "Several sender wallets found, only one expected"
-                    )
+            sender_wallet = rpb._get_sender_wallet(
+                self.env.user.partner_id,
+                wallet_ref=sender_wallet_ident,
+                currency_uris=currency_uris,
+            )
 
             if (
                 sender_wallet
