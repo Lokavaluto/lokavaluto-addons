@@ -1,3 +1,5 @@
+from odoo.exceptions import AccessDenied, UserError
+
 from odoo.addons.component.tests.common import TransactionComponentCase
 from ..datamodel.partner_info import PartnerSearchInfo
 
@@ -343,6 +345,114 @@ class TestPartnerServiceSearchRecipients(TransactionComponentCase):
         self.assertEqual(result.get("count", False), 1)
         row = result["rows"][0]
         self.assertEqual(row.get("name"), "Capitaine Haddock")
+
+    # ── Tests for sender wallet resolution ──────────────────────
+
+    def _search_herge(self, sender_wallet_ident=None):
+        """Search "herge" in currency A as user_1, returning partner names."""
+        service = self._get_service()
+        result = service.search_recipients(
+            recipients_search_info=PartnerSearchInfo(
+                value="herge",
+                backend_keys=[f"{self.currencyA.engine}:{self.currencyA.ident}"],
+                offset=0,
+                limit=30,
+                order="name asc",
+                sender_wallet_ident=sender_wallet_ident,
+            )
+        )
+        return [row["name"] for row in result["rows"]]
+
+    def _create_wallet_A_1_pro(self, status="active"):
+        return self.ResWallet.create(
+            {
+                "partner_id": self.partner_1.id,
+                "name": "foo:a1pro",
+                "ident": "a1pro",
+                "alt_currency_id": self.currencyA.id,
+                "status": status,
+            }
+        )
+
+    def _restrict_sender_to_haddock(self, sender_wallet):
+        self.env["wallet.restriction.rule"].create(
+            {
+                "name": "Restrict sender to Haddock",
+                "sender_wallet_domain": f"[('id', '=', {sender_wallet.id})]",
+                "recipient_wallet_domain": f"[('id', '=', {self.wallet_A_3.id})]",
+            }
+        )
+
+    def test_search_without_sender_wallet_uses_the_single_wallet(self):
+        self._restrict_sender_to_haddock(self.wallet_A_1)
+
+        self.assertEqual(self._search_herge(), ["Capitaine Haddock"])
+
+    def test_search_without_sender_wallet_ignores_pending_wallet(self):
+        self._create_wallet_A_1_pro(status="to_confirm")
+        self._restrict_sender_to_haddock(self.wallet_A_1)
+
+        self.assertEqual(self._search_herge(), ["Capitaine Haddock"])
+
+    def test_search_without_sender_wallet_fails_with_two_active_wallets(self):
+        """Missing selection is a bad request (HTTP 400), never a 404."""
+        self._create_wallet_A_1_pro()
+
+        with self.assertRaises(UserError) as error:
+            self._search_herge()
+        # MissingError and AccessDenied are UserError subclasses
+        self.assertIs(type(error.exception), UserError)
+
+    def test_search_disambiguates_wallet_name_with_currency(self):
+        """A name shared by wallets in two currencies resolves in the searched one."""
+        self.ResWallet.create(
+            {
+                "partner_id": self.partner_1.id,
+                "name": self.wallet_A_1.name,
+                "ident": self.wallet_A_1.ident,
+                "alt_currency_id": self.currencyB.id,
+                "status": "active",
+            }
+        )
+        self._restrict_sender_to_haddock(self.wallet_A_1)
+
+        self.assertEqual(
+            self._search_herge(self.wallet_A_1.name), ["Capitaine Haddock"]
+        )
+
+    def test_search_applies_the_named_sender_wallet_rule(self):
+        wallet_A_1_pro = self._create_wallet_A_1_pro()
+        self._restrict_sender_to_haddock(self.wallet_A_1)
+
+        self.assertEqual(
+            self._search_herge(self.wallet_A_1.name), ["Capitaine Haddock"]
+        )
+        self.assertEqual(
+            self._search_herge(wallet_A_1_pro.name),
+            ["Capitaine Haddock", "Tintin"],
+        )
+
+    def test_search_accepts_sender_wallet_uri(self):
+        self._create_wallet_A_1_pro()
+        self._restrict_sender_to_haddock(self.wallet_A_1)
+
+        self.assertEqual(
+            self._search_herge(self.wallet_A_1.uri), ["Capitaine Haddock"]
+        )
+
+    def test_search_refuses_unknown_sender_wallet(self):
+        self._restrict_sender_to_haddock(self.wallet_A_1)
+
+        with self.assertRaises(AccessDenied):
+            self._search_herge("foo:unknown")
+
+    def test_search_refuses_sender_wallet_of_another_user(self):
+        with self.assertRaises(AccessDenied):
+            self._search_herge(self.wallet_A_2.name)
+
+    def test_search_refuses_sender_wallet_of_another_currency(self):
+        with self.assertRaises(AccessDenied):
+            self._search_herge(self.wallet_B_1.name)
 
     # ── Tests for grouping the matched wallets by partner ───────
 

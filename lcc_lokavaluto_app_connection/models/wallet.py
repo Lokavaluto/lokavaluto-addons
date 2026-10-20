@@ -2,7 +2,7 @@ import logging
 from random import randint
 
 from odoo import api, fields, models
-from odoo.exceptions import MissingError
+from odoo.exceptions import AccessDenied, MissingError, UserError
 from odoo.tools.safe_eval import safe_eval
 
 _logger = logging.getLogger(__name__)
@@ -180,6 +180,70 @@ class ResWallet(models.Model):
         if not wallet:
             raise MissingError(f"Wallet not found for URI '{wallet_uri}'")
         return wallet
+
+    @api.model
+    def _get_sender_wallet(self, partner, wallet_ref=None, currency_uris=None):
+        """Resolve the wallet ``partner`` pays from.
+
+        Candidates are the partner's non-archived wallets with an active
+        status, restricted to ``currency_uris`` when given.
+
+        Args:
+            partner: ``res.partner`` record owning the sender wallet.
+            wallet_ref: optional wallet name (``{engine}:{wallet_ident}``)
+                or wallet URI
+                (``{engine}://{currency_ident}/wallet/{wallet_ident}``).
+                When given, it must designate exactly one candidate.
+                Otherwise the partner's single candidate is used.
+            currency_uris: optional iterable of currency URIs.
+
+        Returns:
+            ``res.wallet`` record, empty when no ``wallet_ref`` is given
+            and the partner has no candidate wallet.
+
+        Raises:
+            odoo.exceptions.AccessDenied: if ``wallet_ref`` does not
+                designate exactly one candidate (HTTP 403).
+            odoo.exceptions.UserError: if no ``wallet_ref`` is given and
+                several candidates remain (HTTP 400).
+
+        Never raises ``MissingError``: its HTTP 404 is read by LokAPI's
+        transaction check as "endpoint not supported" and turned into
+        an allowed transaction.
+        """
+        domain = [
+            ("partner_id", "=", partner.id),
+            ("active", "=", True),
+            ("status", "=", "active"),
+        ]
+        if currency_uris is not None:
+            domain.append(("alt_currency_id.uri", "in", list(currency_uris)))
+        if wallet_ref:
+            if "/wallet/" in wallet_ref:
+                domain.append(("uri", "=", wallet_ref))
+            else:
+                ## XXXvlab: temporary hack to make cyclos ident work
+                ## (same as ``get_by_name``)
+                domain.append(("name", "=", wallet_ref.split("@", 1)[0]))
+        wallets = self.search(domain)
+        if wallet_ref:
+            if not wallets:
+                msg = (
+                    f"Sender wallet '{wallet_ref}' is not an active wallet "
+                    "of the current user."
+                )
+                raise AccessDenied(msg)
+            if len(wallets) > 1:
+                msg = (
+                    f"Sender wallet '{wallet_ref}' does not uniquely identify "
+                    "an active wallet of the current user. Use its full "
+                    "wallet URI."
+                )
+                raise AccessDenied(msg)
+        elif len(wallets) > 1:
+            msg = "Several sender wallets found, the sender wallet must be specified."
+            raise UserError(msg)
+        return wallets
 
     def get_auth_context(self):
         """Return backend-specific auth enrichment data for this wallet.
