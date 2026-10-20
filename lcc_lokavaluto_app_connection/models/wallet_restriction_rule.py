@@ -1,4 +1,4 @@
-from odoo.addons.lcc_lokavaluto_app_connection.models.wallet import ResPartnerBackend
+from odoo.addons.lcc_lokavaluto_app_connection.models.wallet import ResWallet
 from odoo import models, fields, api
 from odoo.tools.safe_eval import safe_eval
 
@@ -18,7 +18,7 @@ class WalletRestrictionRule(models.Model):
     recipient_wallet_domain = fields.Char("Recipient Wallet Domain", tracking=True)
 
     recipients_matched_by_rule = fields.Many2many(
-        "res.partner.backend",
+        "res.wallet",
         string="Recipients Matched By The Rule",
         compute="_compute_recipients_matched_by_rule",
         store=False,
@@ -28,11 +28,11 @@ class WalletRestrictionRule(models.Model):
     def _compute_recipients_matched_by_rule(self):
         ## The administrator's domain may filter on the recipients' partners,
         ## which portal users cannot read: evaluate it as superuser.
-        Wallet = self.env["res.partner.backend"].sudo()
+        Wallet = self.env["res.wallet"].sudo()
         for rule in self:
             rule.recipients_matched_by_rule = Wallet.search(
                 safe_eval(rule.recipient_wallet_domain)
             )
 
-    def recipient_is_allowed_by_rule(self, recipient: ResPartnerBackend) -> bool:
+    def recipient_is_allowed_by_rule(self, recipient: ResWallet) -> bool:
         return recipient in self.recipients_matched_by_rule

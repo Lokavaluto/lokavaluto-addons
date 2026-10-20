@@ -71,7 +71,7 @@ class TestCyclosRemoteCalls(TransactionComponentCase):
 
     def _member(self, login, cyclos_id, cyclos_status="active"):
         user = self._user(login, "base.group_portal")
-        wallet = self.env["res.partner.backend"].create(
+        wallet = self.env["res.wallet"].create(
             {
                 "name": f"cyclos:{cyclos_id}",
                 "alt_currency_id": self.currency.id,

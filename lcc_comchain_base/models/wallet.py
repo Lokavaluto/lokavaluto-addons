@@ -22,10 +22,10 @@ KEYSTORE_GROUPS = (
 )
 
 
-class ResPartnerBackend(models.Model):
+class ResWallet(models.Model):
     """Add backend commom property for local currency"""
 
-    _inherit = "res.partner.backend"
+    _inherit = "res.wallet"
 
     comchain_id = fields.Char(string="Address", tracking=True)
     ## Not tracked: the chatter history would keep a copy of each keystore.
@@ -128,7 +128,7 @@ class ResPartnerBackend(models.Model):
     def write(self, vals):
         if vals.get("comchain_id"):
             vals["ident"] = vals.get("comchain_id")
-        return super(ResPartnerBackend, self).write(vals)
+        return super(ResWallet, self).write(vals)
 
     def _can_read_comchain_keys(self):
         """Whether the current user may receive this wallet's keys."""
