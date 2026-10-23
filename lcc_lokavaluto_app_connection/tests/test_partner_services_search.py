@@ -343,3 +343,69 @@ class TestPartnerServiceSearchRecipients(TransactionComponentCase):
         self.assertEqual(result.get("count", False), 1)
         row = result["rows"][0]
         self.assertEqual(row.get("name"), "Capitaine Haddock")
+
+    # ── Tests for grouping the matched wallets by partner ───────
+
+    def _search_tintin(self):
+        """Search "tintin" in currency A as user_1, returning the rows."""
+        service = self._get_service()
+        return service.search_recipients(
+            recipients_search_info=PartnerSearchInfo(
+                value="tintin",
+                backend_keys=[f"{self.currencyA.engine}:{self.currencyA.ident}"],
+                offset=0,
+                limit=30,
+                order="name asc",
+            )
+        )
+
+    def _create_wallet_A_2_pro(self, **vals):
+        return self.ResWallet.create(
+            {
+                "partner_id": self.partner_2.id,
+                "name": "foo:a2pro",
+                "ident": "a2pro",
+                "alt_currency_id": self.currencyA.id,
+                "status": "active",
+                **vals,
+            }
+        )
+
+    def test_search_lists_a_partner_once_with_its_matched_wallets(self):
+        self._create_wallet_A_2_pro()
+
+        result = self._search_tintin()
+
+        self.assertEqual(result["count"], 1)
+        self.assertCountEqual(
+            result["rows"][0]["monujo_backends"]["foo:currencyA"],
+            [self.wallet_A_2.ident, "a2pro"],
+        )
+
+    def test_search_does_not_list_a_wallet_hidden_from_search(self):
+        self._create_wallet_A_2_pro(hide_in_search_results=True)
+
+        result = self._search_tintin()
+
+        self.assertEqual(result["count"], 1)
+        self.assertEqual(
+            result["rows"][0]["monujo_backends"]["foo:currencyA"],
+            [self.wallet_A_2.ident],
+        )
+
+    def test_search_does_not_list_a_wallet_excluded_by_the_payer_rule(self):
+        wallet_A_2_pro = self._create_wallet_A_2_pro()
+        self.env["wallet.restriction.rule"].create(
+            {
+                "name": "Restrict sender to the pro wallet",
+                "sender_wallet_domain": f"[('id', '=', {self.wallet_A_1.id})]",
+                "recipient_wallet_domain": f"[('id', '=', {wallet_A_2_pro.id})]",
+            }
+        )
+
+        result = self._search_tintin()
+
+        self.assertEqual(result["count"], 1)
+        self.assertEqual(
+            result["rows"][0]["monujo_backends"]["foo:currencyA"], ["a2pro"]
+        )
