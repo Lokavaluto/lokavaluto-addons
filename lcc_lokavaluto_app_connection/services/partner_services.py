@@ -131,47 +131,41 @@ class PartnerService(Component):
     def pending_topup(self):
         pending_topup_list = []
         backend_keys = request.params["backend_keys"]
-        currency_engines = []
+        partner = self.env.user.partner_id
 
-        ## Temporary workaround bug of monujo < 1.2.0-rc.2 sending a
-        ## wallet internal id (ie: comchain:1f234...7fabb) instead of
-        ## a backend internal id (ie: comchain:Lemanopolis).
-        supported_backend_keys = self.env.user.partner_id.backends()
-        supported_currency_engines = [
-            key.split(":", 1)[0] for key in supported_backend_keys
-        ]
+        ## Wallet keys (ie: comchain:1f234...7fabb) designate one wallet
+        ## of the user, as sent by LokAPI, while backend keys
+        ## (ie: comchain:Lemanopolis) designate all its wallets of a
+        ## currency.
+        wallet_keys = []
         cleaned_backend_keys = []
         for backend_key in backend_keys:
-            if re.match(r"^(cyclos|comchain):(-?[0-9a-f]{12,})(@.+)?$", backend_key):
-                currency_engine = backend_key.split(":")[0]
-                if currency_engine in supported_currency_engines:
-                    currency_engines.append(currency_engine)
+            match = re.match(
+                r"^(cyclos|comchain):(-?[0-9a-f]{12,})(@.+)?$", backend_key
+            )
+            if match:
+                wallet_keys.append((match.group(1), match.group(2)))
                 continue
             cleaned_backend_keys.append(backend_key)
-        backend_keys = cleaned_backend_keys
-        ## Break of workaround
 
-        backend_keys = set(self.env.user.partner_id.backends()) & set(backend_keys)
+        backend_keys = set(partner.backends()) & set(cleaned_backend_keys)
         currency_uris = transform_backend_keys_in_currency_uris(backend_keys)
 
-        ## Continue the workaround
-        currency_uris += [
-            cur.uri
-            for cur in self.env["res.alt.currency"].search(
-                [
-                    ("active", "=", True),
-                    ("engine", "in", currency_engines),
-                ]
-            )
-        ]
-        ## End of the workaround
-
-        wallets = self.env["res.wallet"].search(
+        Wallet = self.env["res.wallet"]
+        wallets = Wallet.search(
             [
                 ("alt_currency_id.uri", "in", currency_uris),
-                ("partner_id.id", "=", self.env.user.partner_id.id),
+                ("partner_id.id", "=", partner.id),
             ],
         )
+        for engine, ident in wallet_keys:
+            wallets |= Wallet.search(
+                [
+                    ("alt_currency_id.engine", "=", engine),
+                    ("ident", "=", ident),
+                    ("partner_id.id", "=", partner.id),
+                ],
+            )
         CreditRequestSU = self.env["credit.request"].sudo()
         for wallet in wallets:
             pending_topup_list += [
