@@ -16,3 +16,4 @@ from . import test_admin_endpoints
 from . import test_payment_request_caller_wallet
 from . import test_portal_wallet_admin
 from . import test_backend_credentials_reconversion
+from . import test_partner_services_pending_topup
