@@ -733,17 +733,21 @@ class PartnerService(Component):
             apply_restriction_rules
         )
 
-        ## Group by partner
+        ## Group the matched wallets by partner, in search order
+        wallets_by_partner = {}
+        for wallet in recipients:
+            partner = wallet.partner_id
+            wallets_by_partner[partner] = (
+                wallets_by_partner.get(partner, wallet.browse()) | wallet
+            )
         rows = []
-        for recipient in recipients:
-            partner = recipient.partner_id
+        for partner, wallets in wallets_by_partner.items():
             lcc_profile_info = partner.lcc_profile_info()
             if not lcc_profile_info:
                 continue
             row = lcc_profile_info[0]
-            row["monujo_backends"] = partner.lcc_backend_ids._update_search_data(
-                currency_uris
-            )
+            # Only the partner's wallets matched by the search
+            row["monujo_backends"] = wallets._update_search_data(currency_uris)
             rows.append(row)
 
         return {"count": len(rows), "rows": rows}
