@@ -90,6 +90,13 @@ class ResPartner(models.Model):
             else:
                 # Merge accounts
                 merged_data[t]["accounts"].extend(item["accounts"])
+                # The safe wallet is the currency's: keep it as soon as one
+                # wallet provides it, each account's "reconvert" action
+                # telling whether that wallet may reconvert
+                if "safe_wallet_recipient" in item:
+                    merged_data[t].setdefault(
+                        "safe_wallet_recipient", item["safe_wallet_recipient"]
+                    )
 
         data = list(merged_data.values())
         return data
