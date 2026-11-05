@@ -425,6 +425,10 @@ class PartnerService(Component):
             account_search_info.backend_keys,
         )
         currency_uris = transform_backend_keys_in_currency_uris(backend_keys)
+        return self._pending_wallets(currency_uris, account_search_info)
+
+    def _pending_wallets(self, currency_uris, params):
+        """Group only pending wallets, without restoring their active siblings."""
         recipients = self.env["res.wallet"].search(
             [
                 ("status", "=", "to_confirm"),
@@ -432,22 +436,22 @@ class PartnerService(Component):
             ],
         )
 
-        domain = [("id", "in", recipients.mapped("partner_id.id"))]
-        offset = account_search_info.offset or 0
-        limit = account_search_info.limit or 0
-        order = account_search_info.order
-        _logger.debug(f"DOMAIN: {domain}")
         partners = self.env["res.partner"].search(
-            domain,
-            limit=limit,
-            offset=offset,
-            order=order,
+            [("id", "in", recipients.mapped("partner_id.id"))],
+            limit=params.limit or 0, offset=params.offset or 0,
+            order=params.order or "name",
         )
-        _logger.debug(f"partners: {partners}")
-        if backend_keys:  # filter out partners not having the queried backends
-            partners = partners.filtered(lambda r: r.backends() & set(backend_keys))
-
-        return self._get_formatted_recipients(partners, currency_uris)
+        rows = []
+        for partner in partners:
+            profile = partner.lcc_profile_info()
+            if not profile:
+                continue
+            wallets = recipients.filtered(lambda w: w.partner_id == partner)
+            row = profile[0]
+            row["monujo_backends"] = wallets._update_search_data(currency_uris)
+            row["wallet_labels"] = wallets._get_public_labels(currency_uris)
+            rows.append(row)
+        return {"count": len(rows), "rows": rows}
 
     @restapi.method(
         [
@@ -744,17 +748,6 @@ class PartnerService(Component):
 
         return {"count": len(rows), "rows": rows}
 
-    def _get_formatted_recipients(self, recipients, currency_uris):
-        rows = []
-        if currency_uris:
-            for partner in recipients:
-                row = partner.lcc_profile_info()[0]
-                row["monujo_backends"] = partner.lcc_backend_ids._update_search_data(
-                    currency_uris,
-                )
-                rows.append(row)
-        return {"count": len(rows), "rows": rows}
-
     def _prepare_params(self, params):
         for key in ["country", "state"]:
             if key in params:
@@ -774,6 +767,8 @@ class PartnerService(Component):
             "name": cr.partner_id.name,
             "monujo_backend": cr.wallet_id.get_wallet_data(),
             "paid": cr.state != "open",
+            "wallet_label": cr.wallet_id.label or "",
+            "wallet_uri": cr.wallet_id.uri,
         }
 
         if cr.requester_id:

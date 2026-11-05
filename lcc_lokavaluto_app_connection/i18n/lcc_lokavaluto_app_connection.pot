@@ -1297,3 +1297,8 @@ msgstr ""
 #: model_terms:ir.ui.view,arch_db:lcc_lokavaluto_app_connection.unusual_transaction_view_tree
 msgid "Unusual Transactions"
 msgstr ""
+
+#. module: lcc_lokavaluto_app_connection
+#: model:ir.model.fields,field_description:lcc_lokavaluto_app_connection.field_credit_request__issuer_wallet_id
+msgid "Issuing Wallet"
+msgstr ""
