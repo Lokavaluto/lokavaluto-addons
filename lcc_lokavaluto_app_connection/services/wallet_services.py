@@ -1,7 +1,7 @@
 import logging
 from urllib.parse import unquote
 
-from odoo.exceptions import MissingError, ValidationError
+from odoo.exceptions import AccessDenied, MissingError, ValidationError
 
 from odoo.addons.component.core import Component
 from odoo.addons.base_rest_datamodel.restapi import Datamodel
@@ -232,3 +232,23 @@ class WalletService(Component):
         ## Past the gate: the owner's rights are read as superuser, wallet
         ## admins may be portal users.
         return target.sudo().get_authorized_actions()
+
+    @lcc_api(
+        [(["/pending"], "GET")], require_actions="activate",
+        input_param=Datamodel("account.search.info"),
+    )
+    @features("wallet/0")
+    def pending(self, params):
+        """List the wallets waiting for validation in the caller's currency."""
+        currency = self._get_caller_currency()
+        return self.work.component(usage="partner")._pending_wallets([currency.uri], params)
+
+    @lcc_api([(["/<wallet_ident>/discard"], "POST")], require_actions="activate")
+    @features("wallet/0")
+    def discard(self, wallet_ident):
+        """Refuse a wallet waiting for validation: it is archived."""
+        target = self._resolve_target_wallet(unquote(wallet_ident))
+        if target.status != "to_confirm":
+            raise AccessDenied("Only pending wallets can be discarded.")
+        self._archive_wallet(target)
+        return True

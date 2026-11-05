@@ -1385,3 +1385,8 @@ msgstr "La création de demandes de paiement n'est PAS autorisée sur ce portefe
 #: model_terms:ir.ui.view,arch_db:lcc_lokavaluto_app_connection.payment_request_allowed_rule_view_search
 msgid "Search payment request allowed rules"
 msgstr "Chercher les règles d'autorisation de demande de paiement"
+
+#. module: lcc_lokavaluto_app_connection
+#: model:ir.model.fields,field_description:lcc_lokavaluto_app_connection.field_credit_request__issuer_wallet_id
+msgid "Issuing Wallet"
+msgstr "Portefeuille émetteur"

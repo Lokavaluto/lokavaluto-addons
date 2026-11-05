@@ -44,3 +44,10 @@ class PartnerValidateCreditRequest(Datamodel):
     _name = "partner.validate.credit.requests.param"
 
     ids = fields.List(fields.Integer(), required=True)
+
+
+class CreditRequestValidation(Datamodel):
+    _name = "credit.request.validation"
+
+    ids = fields.List(fields.Integer(), required=True)
+    transaction_hash = fields.String(required=True, allow_none=False)

@@ -1,7 +1,7 @@
 import logging
 
 from odoo import api, fields, models
-from odoo.exceptions import UserError
+from odoo.exceptions import AccessDenied, UserError
 
 from ..tools import after_commit
 
@@ -25,6 +25,10 @@ class CreditRequest(models.Model):
         string="Wallet",
         required=True,
         tracking=True,
+    )
+    issuer_wallet_id = fields.Many2one(
+        "res.wallet", string="Issuing Wallet", readonly=True, tracking=True,
+        ondelete="restrict",
     )
     partner_id = fields.Many2one(
         "res.partner",
@@ -246,6 +250,30 @@ class CreditRequest(models.Model):
                     ),
                 }
             record.write(vals)
+
+    def _validate_from_wallet(self, issuer, transaction_hash):
+        """Record the explicit issuer and allow an identical acknowledgement retry."""
+        issuer.ensure_one()
+        if not issuer.active or issuer.status != "active":
+            raise AccessDenied("An active issuing wallet is required.")
+        if any(cr.alt_currency_id != issuer.alt_currency_id for cr in self):
+            raise AccessDenied("Credit request and issuer currencies must match.")
+        if not transaction_hash or not transaction_hash.strip():
+            raise UserError("A transaction hash is required.")
+        # Serialize acknowledgements, so a retry cannot overwrite another issuer.
+        self.env.cr.execute(
+            "SELECT id FROM credit_request WHERE id IN %s ORDER BY id FOR UPDATE",
+            [tuple(self.ids)],
+        )
+        self.invalidate_recordset(["state", "issuer_wallet_id", "transaction_data"])
+        for cr in self:
+            if (cr.state == "done" and cr.issuer_wallet_id == issuer
+                    and cr.transaction_data == transaction_hash):
+                continue
+            if cr.state != "pending":
+                raise UserError("Only pending credit requests can be validated.")
+            cr.write({"issuer_wallet_id": issuer.id,
+                      "transaction_data": transaction_hash, "state": "done"})
 
     def validate(self) -> None:
         """Function to use when another software is in charge of the top up process,
