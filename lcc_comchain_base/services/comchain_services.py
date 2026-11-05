@@ -3,7 +3,7 @@ import logging
 
 from werkzeug.exceptions import NotFound
 
-from odoo.exceptions import AccessDenied
+from odoo.exceptions import AccessDenied, ValidationError
 
 from odoo.addons.base_rest import restapi
 from odoo.addons.lcc_lokavaluto_app_connection.tools import (
@@ -66,6 +66,15 @@ class ComchainService(Component):
         Add comchain account details on partner
         """
         partner = self.env.user.partner_id
+        # Older clients and wallet imports may omit the name. When supplied,
+        # it is required to be non-empty; the wallet model checks the rest.
+        label_values = {}
+        label = getattr(params, "label", None)
+        if label is not None:
+            label = self.env["res.wallet"]._normalize_label(label)
+            if not label:
+                raise ValidationError("[label-required] A wallet name is required.")
+            label_values["label"] = label
         currency_name = ""
         # Find the alternative currency on which the wallet must be created
         if isinstance(params.wallet, str):
@@ -132,12 +141,18 @@ class ComchainService(Component):
             lambda w: not w.active and w.partner_id.id == partner.id
         )
         if archived_own:
+            # Without a new name, drop an old one now used by another wallet.
+            if not label_values and archived_own[0]._find_label_clash(
+                archived_own[0].label
+            ):
+                label_values["label"] = False
             archived_own[0].sudo().write(
                 {
                     "active": True,
                     "comchain_status": "pending",
                     "comchain_wallet": params.wallet,
                     "comchain_message_key": params.message_key,
+                    **label_values,
                 }
             )
             return True
@@ -153,6 +168,7 @@ class ComchainService(Component):
                 "comchain_id": params.address,
                 "comchain_wallet": params.wallet,
                 "comchain_message_key": params.message_key,
+                **label_values,
             }
         )
         return True

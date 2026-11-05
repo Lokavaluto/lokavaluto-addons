@@ -32,6 +32,7 @@
                     <group name="general_info">
                         <group>
                             <field name="name" />
+                            <field name="label" />
                             <field name="partner_id" />
 			    <field name="alt_currency_id" />
                             <field name="type" readonly="True"/>
@@ -81,6 +82,7 @@
 		  decoration-success="status == 'active'"
 		  decoration-danger="status == 'blocked'" >
                 <field name="name" />
+                <field name="label" optional="show" />
                 <field name="partner_id" />
 		<field name="alt_currency_id" />
 		<field name="type" />

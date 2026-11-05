@@ -1,6 +1,6 @@
 from types import SimpleNamespace
 
-from odoo.exceptions import MissingError
+from odoo.exceptions import MissingError, ValidationError
 from odoo.tests.common import TransactionCase
 
 
@@ -293,3 +293,150 @@ class TestPaymentRequestAllowedRule(TransactionCase):
         wallet = self._make_wallet()
         # No active rule matches -> default is False
         self.assertFalse(wallet.is_payment_request_allowed)
+
+
+class TestWalletLabel(TransactionCase):
+    """Test the wallet label set by its owner."""
+
+    def setUp(self):
+        super().setUp()
+        currency_product = self.env.ref(
+            "lcc_lokavaluto_app_connection.product_product_numeric_lcc"
+        ).sudo()
+        currency = self.env["res.alt.currency"].create(
+            {
+                "name": "Test Currency",
+                "ident": "testcurrency",
+                "active": True,
+                "engine": "foo",
+                "currency_unit_product_id": currency_product.id,
+            }
+        )
+        user = self.env["res.users"].create({"name": "Alice", "login": "alice"})
+        self.wallet = self.env["res.wallet"].create(
+            {
+                "partner_id": user.partner_id.id,
+                "name": "foo:alice",
+                "ident": "alice",
+                "alt_currency_id": currency.id,
+            }
+        )
+
+    def test_label_is_sent_with_the_wallet_data(self):
+        self.wallet.label = "Shop"
+
+        account = self.wallet.get_wallet_json_data()["accounts"][0]
+
+        self.assertEqual(account["label"], "Shop")
+
+    def test_missing_label_is_sent_empty(self):
+        account = self.wallet.get_wallet_json_data()["accounts"][0]
+
+        self.assertEqual(account["label"], "")
+
+    def test_label_length_is_limited(self):
+        self.wallet.label = "x" * 30
+        with self.assertRaisesRegex(ValidationError, r"\[label-too-long\]"):
+            self.wallet.label = "x" * 31
+
+    ## Wallet name rules. Keep these lists in line with LokAPI's
+    ## ``walletLabel.ts`` tests: both sides apply the same rules.
+
+    def _sibling(self, label=None, partner=None, currency=None, active=True):
+        vals = {
+            "partner_id": (partner or self.wallet.partner_id).id,
+            "name": f"foo:sibling{len(self.env['res.wallet'].search([]))}",
+            "alt_currency_id": (currency or self.wallet.alt_currency_id).id,
+            "active": active,
+        }
+        if label is not None:
+            vals["label"] = label
+        return self.env["res.wallet"].create(vals)
+
+    def test_label_is_normalised_when_stored(self):
+        for written, stored in (
+            ("  Shop   One ", "Shop One"),
+            ("Shop\tOne", "Shop One"),
+            ("Cafe\u0301", "Caf\u00e9"),
+            ("L\u2019atelier", "L'atelier"),
+            ("   ", False),
+            ("", False),
+        ):
+            with self.subTest(written=written):
+                self.wallet.label = written
+                self.assertEqual(self.wallet.label, stored)
+        self.assertEqual(self._sibling("  New   name ").label, "New name")
+
+    def test_label_accepts_letters_digits_spaces_hyphens_and_apostrophes(self):
+        for label in ("Shop", "Caf\u00e9 2", "Boutique \u00c9t\u00e9", "Wallet 12",
+                      "\u041c\u0430\u0433\u0430\u0437\u0438\u043d", "x" * 30,
+                      "a-b", "L'atelier", "Caf\u00e9-librairie", "Shop - Paris",
+                      "Jo's 2"):
+            with self.subTest(label=label):
+                self.wallet.label = label
+                self.assertEqual(self.wallet.label, label)
+
+    def test_label_refuses_other_characters(self):
+        for label in ("a/b", "a\\b", "a_b", 'a"b', "shop!", "a.b", "a,b", "a@b",
+                      "a#b", "a&b", "(a)", "shop \U0001f600", "-shop", "shop-",
+                      "'shop", "shop'", "-", "'", "a\u2013b", "a`b"):
+            with self.subTest(label=label):
+                with self.assertRaisesRegex(
+                    ValidationError, r"\[label-invalid-characters\]"
+                ):
+                    with self.env.cr.savepoint():
+                        self.wallet.label = label
+
+    def test_label_is_unique_per_owner_in_a_currency(self):
+        self.wallet.label = "Shop"
+        for label in ("Shop", "shop", " SHOP "):
+            with self.subTest(label=label):
+                with self.assertRaisesRegex(
+                    ValidationError, r"\[label-not-unique\]"
+                ):
+                    with self.env.cr.savepoint():
+                        self._sibling(label)
+        sibling = self._sibling("Savings")
+        with self.assertRaisesRegex(ValidationError, r"\[label-not-unique\]"):
+            with self.env.cr.savepoint():
+                sibling.label = "SHOP"
+
+    def test_label_may_be_used_again_in_another_currency(self):
+        self.wallet.label = "Shop"
+        other_currency = self.env["res.alt.currency"].create(
+            {"name": "Other", "ident": "othercurrency", "engine": "foo"}
+        )
+        self.assertEqual(self._sibling("Shop", currency=other_currency).label, "Shop")
+        with self.assertRaisesRegex(ValidationError, r"\[label-not-unique\]"):
+            with self.env.cr.savepoint():
+                self._sibling("shop", currency=other_currency)
+
+    def test_label_uniqueness_ignores_other_owners_and_archived_wallets(self):
+        self.wallet.label = "Shop"
+        other_partner = self.env["res.partner"].create({"name": "Bob"})
+        self.assertEqual(self._sibling("Shop", partner=other_partner).label, "Shop")
+        archived = self._sibling("Old", active=False)
+        self.assertEqual(self._sibling("Old").label, "Old")
+        self.assertEqual(archived.label, "Old")
+
+    def test_wallet_may_keep_its_own_name(self):
+        self.wallet.label = "Shop"
+        self.wallet.label = "shop"
+        self.assertEqual(self.wallet.label, "shop")
+
+    def test_several_unnamed_wallets_are_allowed(self):
+        self.assertFalse(self.wallet.label)
+        self.assertFalse(self._sibling().label)
+
+    def test_names_saved_before_the_rules_survive_other_writes(self):
+        """Only writing the name checks it: status changes still work."""
+        self.wallet.label = "Shop"
+        legacy = self._sibling("Savings")
+        # A duplicate saved before the rules existed.
+        self.env.cr.execute(
+            "UPDATE res_wallet SET label = %s WHERE id = %s", ("Shop", legacy.id)
+        )
+        legacy.invalidate_recordset()
+        legacy.active = False
+        legacy.active = True
+        self.assertEqual(legacy.label, "Shop")

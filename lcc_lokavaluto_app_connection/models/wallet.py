@@ -1,11 +1,20 @@
 import logging
+import re
+import unicodedata
 from random import randint
 
 from odoo import api, fields, models
-from odoo.exceptions import AccessDenied, MissingError, UserError
+from odoo.exceptions import AccessDenied, MissingError, UserError, ValidationError
 from odoo.tools.safe_eval import safe_eval
 
 _logger = logging.getLogger(__name__)
+
+LABEL_MAX_LENGTH = 30
+# Letters and digits (any script), with spaces, hyphens and apostrophes
+# between them: a name starts and ends with a letter or a digit. Keep in
+# line with LokAPI's ``walletLabel.ts``:
+# /^[\p{L}\p{N}](?:[\p{L}\p{N} '-]*[\p{L}\p{N}])?$/u
+LABEL_PATTERN = re.compile(r"[^\W_](?:(?:[^\W_]|[ '-])*[^\W_])?")
 
 
 class ResWallet(models.Model):
@@ -22,6 +31,14 @@ class ResWallet(models.Model):
     )
 
     name = fields.Char("Name", required=True)
+    label = fields.Char(
+        "Label",
+        tracking=True,
+        help="Public name shown to the owner and to people who pay this "
+        f"wallet. Letters, digits, spaces, hyphens and apostrophes, at most "
+        f"{LABEL_MAX_LENGTH} characters, unique among the owner's wallets of "
+        f"the same currency.",
+    )
     alt_currency_id = fields.Many2one(
         "res.alt.currency",
         string="Currency",
@@ -95,6 +112,86 @@ class ResWallet(models.Model):
 
         return data
 
+    def _get_public_labels(self, currency_uris):
+        """Names of these wallets only, grouped like ``monujo_backends``."""
+        labels = {}
+        for wallet in self:
+            currency = wallet.alt_currency_id
+            if currency.active and currency.uri in currency_uris and wallet.label:
+                labels.setdefault(f"{currency.engine}:{currency.ident}", {})[
+                    wallet.ident
+                ] = wallet.label
+        return labels
+
+    @api.model
+    def _normalize_label(self, label):
+        """Return ``label`` as stored: NFC, trimmed, single spaces; or False.
+
+        The typographic apostrophe typed by phone keyboards is stored as a
+        plain one, so that both spellings are one name.
+
+        Error messages about labels start with a stable code in brackets
+        (``[label-...]``) that clients map to their own texts.
+        """
+        if not label:
+            return False
+        label = unicodedata.normalize("NFC", label).replace("\u2019", "'")
+        label = " ".join(label.split())
+        return label or False
+
+    def _find_label_clash(self, label):
+        """Return another non-archived wallet of the same owner named ``label``.
+
+        Only the wallets of this wallet's currency are compared: a person
+        may use one name in two currencies. The comparison ignores case
+        and spacing. It runs as superuser so that record rules cannot hide
+        a sibling wallet.
+        """
+        self.ensure_one()
+        key = (self._normalize_label(label) or "").lower()
+        if not key:
+            return self.browse()
+        siblings = self.sudo().search(
+            [
+                ("partner_id", "=", self.partner_id.id),
+                ("alt_currency_id", "=", self.alt_currency_id.id),
+                ("id", "!=", self.id),
+                ("label", "!=", False),
+            ]
+        )
+        return siblings.filtered(
+            lambda w: (self._normalize_label(w.label) or "").lower() == key
+        )[:1]
+
+    # Only "label" triggers the check: names saved before these rules stay
+    # valid until edited. No SQL unique index, as names are compared after
+    # normalisation and archived wallets are ignored.
+    @api.constrains("label")
+    def _check_label(self):
+        for wallet in self:
+            label = wallet.label
+            if not label:
+                continue
+            if len(label) > LABEL_MAX_LENGTH:
+                msg = (
+                    f"[label-too-long] A wallet name is limited to "
+                    f"{LABEL_MAX_LENGTH} characters."
+                )
+                raise ValidationError(msg)
+            if not LABEL_PATTERN.fullmatch(label):
+                msg = (
+                    "[label-invalid-characters] A wallet name may only contain "
+                    "letters, digits, spaces, hyphens and apostrophes, and "
+                    "starts and ends with a letter or a digit."
+                )
+                raise ValidationError(msg)
+            if wallet._find_label_clash(label):
+                msg = (
+                    f"[label-not-unique] The owner already has a wallet "
+                    f"named {label!r} in this currency."
+                )
+                raise ValidationError(msg)
+
     @api.depends("name", "type")
     def _compute_status(self):
         pass
@@ -107,11 +204,19 @@ class ResWallet(models.Model):
 
     @api.model_create_multi
     def create(self, vals_list):
+        for vals in vals_list:
+            if "label" in vals:
+                vals["label"] = self._normalize_label(vals["label"])
         res = super(ResWallet, self).create(vals_list)
         for wallet in self:
             if wallet.type == "foo":
                 wallet.ident = wallet.id
         return res
+
+    def write(self, vals):
+        if "label" in vals:
+            vals = dict(vals, label=self._normalize_label(vals["label"]))
+        return super().write(vals)
 
     def get_by_name(self, name: str):
         """Returns wallet object matching the name given"""
@@ -315,6 +420,7 @@ class ResWallet(models.Model):
             data["accounts"].append(
                 {
                     "wallet_uri": self.uri,
+                    "label": self.label or "",
                     "active": self.status == "active",
                     "is_topup_allowed": self.is_topup_allowed,
                     "is_payment_request_allowed": self.is_payment_request_allowed,

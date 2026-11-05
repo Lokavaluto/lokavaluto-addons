@@ -62,7 +62,9 @@ class ResPartner(models.Model):
 
     def get_partner_wallets_credentials(self):
         data = []
-        wallets = self.lcc_backend_ids.filtered(lambda x: x.active == True)
+        wallets = self.lcc_backend_ids.filtered(lambda x: x.active == True).sorted(
+            lambda wallet: (wallet.create_date, wallet.id)
+        )
         if len(wallets) == 0:
             all_alt_currencies = self.env["res.alt.currency"].search(
                 [("active", "=", True)]
