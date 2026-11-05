@@ -1,7 +1,7 @@
 import logging
 from urllib.parse import unquote
 
-from odoo.exceptions import MissingError
+from odoo.exceptions import MissingError, ValidationError
 
 from odoo.addons.component.core import Component
 from odoo.addons.base_rest_datamodel.restapi import Datamodel
@@ -183,6 +183,26 @@ class WalletService(Component):
         target = self._resolve_target_wallet(wallet_ident)
         self._update_wallet(target, params.data)
         return True
+
+    @lcc_api(
+        [(["/<wallet_ident>/label"], "POST")],
+        input_param=Datamodel("wallet.label"),
+        require_actions=SELF | WALLET_ADMIN,
+    )
+    @features("wallet/0")
+    def set_label(self, wallet_ident, params):
+        """Set the name of a wallet; a name is required.
+
+        The name rules are checked by the wallet model, against the owner's
+        wallets, also when an administrator renames someone else's wallet.
+        """
+        wallet_ident = unquote(wallet_ident)
+        target = self._resolve_target_wallet(wallet_ident)
+        label = self.env["res.wallet"]._normalize_label(params.label)
+        if not label:
+            raise ValidationError("[label-required] A wallet name is required.")
+        target.sudo().label = label
+        return {"label": target.label or ""}
 
     @lcc_api(
         [(["/<wallet_ident>/contact-info"], "GET")],

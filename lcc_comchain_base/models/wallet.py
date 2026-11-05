@@ -162,6 +162,7 @@ class ResWallet(models.Model):
             data["accounts"].append(
                 {
                     **keys,
+                    "label": self.label or "",
                     "active": self.status == "active",
                     "status": self.status,
                     "is_topup_allowed": self.is_topup_allowed,

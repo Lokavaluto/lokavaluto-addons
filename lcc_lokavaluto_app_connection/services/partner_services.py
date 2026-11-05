@@ -403,6 +403,8 @@ class PartnerService(Component):
             currency_uris
         )
 
+        recipient["wallet_labels"] = recipients._get_public_labels(currency_uris)
+
         return recipient
 
     @restapi.method(
@@ -563,6 +565,8 @@ class PartnerService(Component):
                     "|",
                     "|",
                     "|",
+                    "|",
+                    ("label", "ilike", value),
                     ("partner_id.public_profile_id.name", "ilike", value),
                     ("partner_id.public_profile_id.business_name", "ilike", value),
                     ("partner_id.public_profile_id.email", "ilike", value),
@@ -687,7 +691,7 @@ class PartnerService(Component):
             apply_restriction_rules=False,
             extra_domain=None,
     ):
-        """Search recipients by name, email, phone or website_url.
+        """Search recipients by profile or wallet name, email, phone or website_url.
 
         Resolves backend_keys to currencies, get search domain,
         build recipients set, and group recipients by partner.
@@ -735,6 +739,7 @@ class PartnerService(Component):
             row = lcc_profile_info[0]
             # Only the partner's wallets matched by the search
             row["monujo_backends"] = wallets._update_search_data(currency_uris)
+            row["wallet_labels"] = wallets._get_public_labels(currency_uris)
             rows.append(row)
 
         return {"count": len(rows), "rows": rows}

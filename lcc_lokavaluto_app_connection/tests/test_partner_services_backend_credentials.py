@@ -105,6 +105,7 @@ class TestPartnerServiceBackendCredentials(TransactionComponentCase):
                     "accounts": [
                         {
                             "wallet_uri": "foo://currencyA/wallet/15487589688745824",
+                            "label": "",
                             "active": True,
                             "is_topup_allowed": True,
                             "is_payment_request_allowed": False,
@@ -113,6 +114,7 @@ class TestPartnerServiceBackendCredentials(TransactionComponentCase):
                         },
                         {
                             "wallet_uri": "foo://currencyA/wallet/36fdqfldfqlkhfkqff",
+                            "label": "",
                             "active": True,
                             "is_topup_allowed": True,
                             "is_payment_request_allowed": False,
@@ -128,6 +130,7 @@ class TestPartnerServiceBackendCredentials(TransactionComponentCase):
                     "accounts": [
                         {
                             "wallet_uri": "foo://currencyB/wallet/rueqv51qvrhvqr",
+                            "label": "",
                             "active": True,
                             "is_topup_allowed": True,
                             "is_payment_request_allowed": False,
@@ -136,6 +139,7 @@ class TestPartnerServiceBackendCredentials(TransactionComponentCase):
                         },
                         {
                             "wallet_uri": "foo://currencyB/wallet/tdfdsvqj656fdferf56vlrjq",
+                            "label": "",
                             "active": True,
                             "is_topup_allowed": True,
                             "is_payment_request_allowed": False,
@@ -159,3 +163,22 @@ class TestPartnerServiceBackendCredentials(TransactionComponentCase):
                 self.assertIn("authorized_actions", account)
                 self.assertIsInstance(account["auth_context"], dict)
                 self.assertIsInstance(account["authorized_actions"], list)
+
+    def test_wallets_are_returned_oldest_first_with_stable_ties(self):
+        self.wallet_A_1.write({"create_date": "2026-01-02 12:00:00", "label": "A"})
+        self.wallet_A_2.write({"create_date": "2026-01-01 12:00:00", "label": "Z"})
+        (self.wallet_B_1 | self.wallet_B_2).write({"create_date": "2026-01-01 12:00:00"})
+
+        def wallet_uris():
+            return {
+                entry["type"]: [account["wallet_uri"] for account in entry["accounts"]]
+                for entry in self.partner_1.get_partner_wallets_credentials()
+            }
+
+        expected = {
+            "foo:currencyA": [self.wallet_A_2.uri, self.wallet_A_1.uri],
+            "foo:currencyB": [self.wallet_B_1.uri, self.wallet_B_2.uri],
+        }
+        self.assertEqual(wallet_uris(), expected)
+        self.wallet_A_2.label = "A renamed main wallet"
+        self.assertEqual(wallet_uris(), expected)

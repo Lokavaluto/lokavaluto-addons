@@ -1,7 +1,11 @@
+from types import SimpleNamespace
+from unittest.mock import patch
+
 from odoo.exceptions import AccessDenied, UserError
 
 from odoo.addons.component.tests.common import TransactionComponentCase
 from ..datamodel.partner_info import PartnerSearchInfo
+from ..services import partner_services
 
 
 class TestPartnerServiceSearchRecipients(TransactionComponentCase):
@@ -456,12 +460,12 @@ class TestPartnerServiceSearchRecipients(TransactionComponentCase):
 
     # ── Tests for grouping the matched wallets by partner ───────
 
-    def _search_tintin(self):
+    def _search_tintin(self, value="tintin"):
         """Search "tintin" in currency A as user_1, returning the rows."""
         service = self._get_service()
         return service.search_recipients(
             recipients_search_info=PartnerSearchInfo(
-                value="tintin",
+                value=value,
                 backend_keys=[f"{self.currencyA.engine}:{self.currencyA.ident}"],
                 offset=0,
                 limit=30,
@@ -519,3 +523,70 @@ class TestPartnerServiceSearchRecipients(TransactionComponentCase):
         self.assertEqual(
             result["rows"][0]["monujo_backends"]["foo:currencyA"], ["a2pro"]
         )
+
+    def test_search_returns_public_labels_for_each_matched_wallet(self):
+        self.wallet_A_2.label = "Personal"
+        self._create_wallet_A_2_pro(label="Shop")
+        self.wallet_B_2.label = "Other currency"
+
+        result = self._search_tintin()
+
+        self.assertEqual(result["count"], 1)
+        self.assertEqual(result["rows"][0]["wallet_labels"], {
+            "foo:currencyA": {self.wallet_A_2.ident: "Personal", "a2pro": "Shop"},
+        })
+
+    def test_search_by_public_label_returns_only_the_matching_wallet(self):
+        self.wallet_A_2.label = "Personal"
+        self._create_wallet_A_2_pro(label="Bookshop")
+
+        result = self._search_tintin("BOOKSHOP")
+
+        self.assertEqual(result["count"], 1)
+        self.assertEqual(result["rows"][0]["monujo_backends"]["foo:currencyA"], ["a2pro"])
+        self.assertEqual(result["rows"][0]["wallet_labels"], {
+            "foo:currencyA": {"a2pro": "Bookshop"},
+        })
+
+    def test_labels_do_not_expose_hidden_inactive_or_archived_wallets(self):
+        wallet = self._create_wallet_A_2_pro(label="Bookshop")
+        for values in [
+            {"hide_in_search_results": True},
+            {"status": "to_confirm"},
+            {"active": False},
+        ]:
+            with self.subTest(values=values):
+                wallet.write({"active": True, "status": "active", "hide_in_search_results": False})
+                wallet.write(values)
+                self.assertEqual(self._search_tintin("Bookshop")["rows"], [])
+                self.assertEqual(self._search_tintin()["rows"][0]["wallet_labels"], {})
+
+    def test_labels_respect_the_paying_wallet_restriction(self):
+        self.wallet_A_2.label = "Personal"
+        wallet = self._create_wallet_A_2_pro(label="Bookshop")
+        self.env["wallet.restriction.rule"].create({
+            "name": "Only the pro wallet",
+            "sender_wallet_domain": f"[('id', '=', {self.wallet_A_1.id})]",
+            "recipient_wallet_domain": f"[('id', '=', {wallet.id})]",
+        })
+
+        self.assertEqual(self._search_tintin("Personal")["rows"], [])
+        self.assertEqual(self._search_tintin()["rows"][0]["wallet_labels"], {
+            "foo:currencyA": {"a2pro": "Bookshop"},
+        })
+
+    def test_qr_lookup_exposes_only_the_requested_wallet_label(self):
+        self.wallet_A_2.label = "Personal"
+        wallet = self._create_wallet_A_2_pro(label="Bookshop")
+        self.wallet_B_2.label = "Other currency"
+        service = self._get_service()
+        request = SimpleNamespace(params={
+            "data": {"rp": self.partner_2.id, "rpb": wallet.name},
+            "backend_keys": ["foo:currencyA"],
+        })
+        with patch.object(partner_services, "request", request):
+            result = service.search_recipient_by_uri()
+
+        self.assertEqual(result["wallet_labels"], {
+            "foo:currencyA": {"a2pro": "Bookshop"},
+        })

@@ -990,3 +990,88 @@ class TestComchainPermissions(ComchainTestCase):
 
         with self.assertRaises(MissingError):
             self._call_authorized_actions(alice, "0xb", features_header="wallet/0")
+
+    ## Tests: wallet service label endpoint
+
+    def _call_set_label(self, caller, wallet_ident, label):
+        """Call the label endpoint via the wallet service."""
+        mock_request = self._mock_request(caller, features_header="wallet/0")
+        service = self._get_wallet_service(caller.user)
+        with patch.object(svc, "request", mock_request):
+            return service.set_label(wallet_ident, SimpleNamespace(label=label))
+
+    def test_ws_label_owner_sets_own_label(self):
+        """A personal user can name their own wallet; spaces are trimmed."""
+        alice = self._make_user_and_wallet("alice", comchain_type="0", addr="0xa")
+
+        result = self._call_set_label(alice, "0xa", "  Shop  ")
+
+        self.assertEqual(alice.wallet.label, "Shop")
+        self.assertEqual(result, {"label": "Shop"})
+
+    def test_ws_label_empty_is_refused(self):
+        alice = self._make_user_and_wallet("alice", comchain_type="0", addr="0xa")
+        alice.wallet.label = "Shop"
+
+        for label in ("", " ", None):
+            with self.subTest(label=label):
+                with self.assertRaisesRegex(
+                    ValidationError, r"\[label-required\]"
+                ):
+                    self._call_set_label(alice, "0xa", label)
+                self.assertEqual(alice.wallet.label, "Shop")
+
+    def test_ws_label_refuses_invalid_or_duplicate_names(self):
+        alice = self._make_user_and_wallet("alice", comchain_type="0", addr="0xa")
+        second = self._make_comchain_wallet(alice.user, addr="0xa2")
+        second.label = "Savings"
+
+        for label, code in (("a/b", "label-invalid-characters"),
+                            ("x" * 31, "label-too-long"),
+                            (" savings ", "label-not-unique")):
+            with self.subTest(label=label):
+                with self.assertRaisesRegex(ValidationError, rf"\[{code}\]"):
+                    with self.env.cr.savepoint():
+                        self._call_set_label(alice, "0xa", label)
+                self.assertFalse(alice.wallet.label)
+
+    def test_ws_label_admin_rename_is_checked_against_the_owner(self):
+        alice = self._make_user_and_wallet("alice", comchain_type="2", addr="0xa")
+        alice.wallet.label = "Shop"
+        bob = self._make_user_and_wallet("bob", comchain_type="0", addr="0xb")
+        bob_second = self._make_comchain_wallet(bob.user, addr="0xb2")
+        bob_second.label = "Savings"
+
+        # Alice's own "Shop" does not matter; Bob's "Savings" does.
+        self._call_set_label(alice, "0xb", "Shop")
+        self.assertEqual(bob.wallet.label, "Shop")
+        with self.assertRaisesRegex(ValidationError, r"\[label-not-unique\]"):
+            with self.env.cr.savepoint():
+                self._call_set_label(alice, "0xb", "savings")
+        self.assertEqual(bob.wallet.label, "Shop")
+
+    def test_ws_label_admin_sets_other_label(self):
+        alice = self._make_user_and_wallet("alice", comchain_type="2", addr="0xa")
+        bob = self._make_user_and_wallet("bob", comchain_type="0", addr="0xb")
+
+        self._call_set_label(alice, "0xb", "Savings")
+
+        self.assertEqual(bob.wallet.label, "Savings")
+
+    def test_ws_label_personal_denied_on_other(self):
+        alice = self._make_user_and_wallet("alice", comchain_type="0", addr="0xa")
+        bob = self._make_user_and_wallet("bob", comchain_type="0", addr="0xb")
+
+        with self.assertRaises(AccessDenied):
+            self._call_set_label(alice, "0xb", "Mine")
+        self.assertFalse(bob.wallet.label)
+
+    def test_label_in_comchain_account_data(self):
+        alice = self._make_user_and_wallet(
+            "alice", addr="0xa", comchain_wallet='"data"'
+        )
+        alice.wallet.label = "Shop"
+
+        account = alice.wallet.get_wallet_json_data()["accounts"][0]
+
+        self.assertEqual(account["label"], "Shop")

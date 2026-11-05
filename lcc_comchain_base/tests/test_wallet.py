@@ -75,6 +75,7 @@ class TestResWallet(TransactionComponentCase):
                 {
                     "wallet": "foo",
                     "message_key": "bar",
+                    "label": "",
                     "active": False,
                     "is_topup_allowed": True,
                     "is_payment_request_allowed": False,

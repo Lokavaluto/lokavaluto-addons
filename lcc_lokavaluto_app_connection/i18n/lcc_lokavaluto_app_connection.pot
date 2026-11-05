@@ -594,6 +594,11 @@ msgid "LCC amount to credit"
 msgstr ""
 
 #. module: lcc_lokavaluto_app_connection
+#: model:ir.model.fields,field_description:lcc_lokavaluto_app_connection.field_res_wallet__label
+msgid "Label"
+msgstr ""
+
+#. module: lcc_lokavaluto_app_connection
 #: model:ir.model.fields,field_description:lcc_lokavaluto_app_connection.field_commission_rule____last_update
 #: model:ir.model.fields,field_description:lcc_lokavaluto_app_connection.field_create_credit_request____last_update
 #: model:ir.model.fields,field_description:lcc_lokavaluto_app_connection.field_credit_request____last_update
@@ -692,6 +697,11 @@ msgstr ""
 #: model:ir.model.fields,field_description:lcc_lokavaluto_app_connection.field_wallet_restriction_rule__name
 #: model_terms:ir.ui.view,arch_db:lcc_lokavaluto_app_connection.wallet_view_search
 msgid "Name"
+msgstr ""
+
+#. module: lcc_lokavaluto_app_connection
+#: model:ir.model.fields,help:lcc_lokavaluto_app_connection.field_res_wallet__label
+msgid "Public name shown to the owner and to people who pay this wallet."
 msgstr ""
 
 #. module: lcc_lokavaluto_app_connection
