@@ -282,7 +282,6 @@ class TestPartnerServiceSearchRecipients(TransactionComponentCase):
             currency_uris=currency_uris,
         )
         recipients = service._build_recipients_set(
-            currency_uris=currency_uris,
             domain=domain,
             value="",
             order="partner_public_name asc",
@@ -303,7 +302,6 @@ class TestPartnerServiceSearchRecipients(TransactionComponentCase):
             value="herge",
         )
         recipients = service._build_recipients_set(
-            currency_uris=currency_uris,
             domain=domain,
             value="herge",
             order="partner_public_name asc",
@@ -590,3 +588,278 @@ class TestPartnerServiceSearchRecipients(TransactionComponentCase):
         self.assertEqual(result["wallet_labels"], {
             "foo:currencyA": {"a2pro": "Bookshop"},
         })
+
+    # ── Tests for pagination: pages are counted in partners ─────
+
+    def _create_pager(self, name, wallet_count=1, favorite=False):
+        """Create a recipient matching "pager" with ``wallet_count`` wallets."""
+        user = self.ResUsers.create({"name": name, "login": name.lower()})
+        partner = user.partner_id
+        if favorite:
+            partner.write({"favorite_user_ids": [(4, self.user_1.id)]})
+        wallets = self.ResWallet.browse()
+        for index in range(wallet_count):
+            ident = f"{name.lower().replace(' ', '')}w{index}"
+            wallets |= self.ResWallet.create(
+                {
+                    "partner_id": partner.id,
+                    "name": f"foo:{ident}",
+                    "ident": ident,
+                    "alt_currency_id": self.currencyA.id,
+                    "status": "active",
+                }
+            )
+        return wallets
+
+    def _search_pages(self, value="pager", limit=2, method="search_recipients"):
+        """Read every page like LokAPI does, returning the list of pages.
+
+        LokAPI stops at the first page shorter than ``limit``.
+        """
+        service = self._get_service()
+        pages = []
+        offset = 0
+        while True:
+            params = {
+                "value": value,
+                "backend_keys": [f"{self.currencyA.engine}:{self.currencyA.ident}"],
+                "offset": offset,
+                "limit": limit,
+                "order": "is_favorite desc, name",
+            }
+            if method == "search_recipients":
+                result = service.search_recipients(
+                    recipients_search_info=PartnerSearchInfo(**params)
+                )
+            else:
+                result = service._search_recipients_common(**params)
+            pages.append(
+                [(row["name"], sorted(row["monujo_backends"]["foo:currencyA"]))
+                 for row in result["rows"]]
+            )
+            self.assertEqual(result["count"], len(result["rows"]))
+            if len(result["rows"]) < limit:
+                return pages
+            offset += limit
+
+    def _flatten(self, pages):
+        return [row for page in pages for row in page]
+
+    def test_pagination_counts_partners_not_wallets(self):
+        """A partner with two wallets does not shorten its page."""
+        self._create_pager("Pager A", wallet_count=2)
+        self._create_pager("Pager B")
+        self._create_pager("Pager C")
+
+        pages = self._search_pages()
+
+        self.assertEqual([len(page) for page in pages], [2, 1])
+        self.assertEqual(self._flatten(pages), [
+            ("Pager A", ["pageraw0", "pageraw1"]),
+            ("Pager B", ["pagerbw0"]),
+            ("Pager C", ["pagercw0"]),
+        ])
+
+    def test_pagination_keeps_a_partner_on_one_page(self):
+        """Wallets on both sides of a former page boundary stay in one row."""
+        self._create_pager("Pager A")
+        self._create_pager("Pager B", wallet_count=2)
+        self._create_pager("Pager C")
+        self._create_pager("Pager D")
+
+        rows = self._flatten(self._search_pages(limit=2))
+
+        self.assertEqual([name for name, _wallets in rows],
+                         ["Pager A", "Pager B", "Pager C", "Pager D"])
+        self.assertEqual(rows[1], ("Pager B", ["pagerbw0", "pagerbw1"]))
+
+    def test_pagination_without_restriction_rules(self):
+        """The administrators' search (no rules) is paginated the same way."""
+        self._create_pager("Pager A", wallet_count=2)
+        self._create_pager("Pager B")
+        self._create_pager("Pager C")
+
+        pages = self._search_pages(method="_search_recipients_common")
+
+        self.assertEqual([len(page) for page in pages], [2, 1])
+
+    def test_restriction_rule_is_applied_before_the_page_is_cut(self):
+        """Forbidden recipients never make a page short or empty."""
+        for name in ("Pager A", "Pager B", "Pager C"):
+            self._create_pager(name)
+        allowed = self._create_pager("Pager D") | self._create_pager("Pager E")
+        self.env["wallet.restriction.rule"].create(
+            {
+                "name": "Only D and E",
+                "sender_wallet_domain": f"[('id', '=', {self.wallet_A_1.id})]",
+                "recipient_wallet_domain": f"[('id', 'in', {allowed.ids})]",
+            }
+        )
+
+        pages = self._search_pages(limit=2)
+
+        self.assertEqual(self._flatten(pages), [
+            ("Pager D", ["pagerdw0"]),
+            ("Pager E", ["pagerew0"]),
+        ])
+
+    def test_restriction_rule_with_or_domain(self):
+        allowed_d = self._create_pager("Pager D")
+        allowed_e = self._create_pager("Pager E", wallet_count=2)
+        self._create_pager("Pager F")
+        self.env["wallet.restriction.rule"].create(
+            {
+                "name": "D or the first wallet of E",
+                "sender_wallet_domain": f"[('id', '=', {self.wallet_A_1.id})]",
+                "recipient_wallet_domain": (
+                    f"['|', ('id', '=', {allowed_d.id}), "
+                    f"('id', '=', {allowed_e[0].id})]"
+                ),
+            }
+        )
+
+        rows = self._flatten(self._search_pages(limit=1))
+
+        self.assertEqual(rows, [
+            ("Pager D", ["pagerdw0"]),
+            ("Pager E", ["pagerew0"]),
+        ])
+
+    def test_search_results_agree_with_the_transaction_check(self):
+        """Listed for a sender <=> allowed by the sender's rule."""
+        candidates = (
+            self._create_pager("Pager A", wallet_count=2)
+            | self._create_pager("Pager B")
+            | self._create_pager("Pager C")
+        )
+        allowed = candidates[1] | candidates[3]
+        rule = self.env["wallet.restriction.rule"].create(
+            {
+                "name": "Some wallets",
+                "sender_wallet_domain": f"[('id', '=', {self.wallet_A_1.id})]",
+                "recipient_wallet_domain": f"[('id', 'in', {allowed.ids})]",
+            }
+        )
+
+        listed = {
+            ident for _name, idents in self._flatten(self._search_pages(limit=1))
+            for ident in idents
+        }
+
+        for wallet in candidates:
+            with self.subTest(wallet=wallet.ident):
+                self.assertEqual(
+                    wallet.ident in listed, rule.recipient_is_allowed_by_rule(wallet)
+                )
+
+    def test_favorites_come_first_across_pages(self):
+        self._create_pager("Pager A")
+        self._create_pager("Pager B", wallet_count=2, favorite=True)
+        self._create_pager("Pager C")
+        self._create_pager("Pager D", favorite=True)
+        self._create_pager("Pager E")
+
+        rows = self._flatten(self._search_pages(limit=2))
+
+        self.assertEqual([name for name, _wallets in rows],
+                         ["Pager B", "Pager D", "Pager A", "Pager C", "Pager E"])
+        self.assertEqual(rows[0], ("Pager B", ["pagerbw0", "pagerbw1"]))
+
+    def test_favorites_page_boundary_inside_the_favorites(self):
+        self._create_pager("Pager A", favorite=True)
+        self._create_pager("Pager B", wallet_count=2, favorite=True)
+        self._create_pager("Pager C", favorite=True)
+        self._create_pager("Pager D")
+
+        pages = self._search_pages(limit=2)
+
+        self.assertEqual([[name for name, _ in page] for page in pages],
+                         [["Pager A", "Pager B"], ["Pager C", "Pager D"], []])
+
+    def test_empty_value_returns_favorites_only_by_partner(self):
+        self._create_pager("Pager A", wallet_count=2, favorite=True)
+        self._create_pager("Pager B", favorite=True)
+        self._create_pager("Pager C")
+
+        pages = self._search_pages(value="", limit=1)
+
+        self.assertEqual([[name for name, _ in page] for page in pages],
+                         [["Pager A"], ["Pager B"], []])
+
+    def test_homonyms_have_a_stable_order(self):
+        first = self._create_pager("Pager Same")
+        second = self.ResUsers.create({"name": "Pager Same", "login": "pager-same-2"})
+        self.ResWallet.create(
+            {
+                "partner_id": second.partner_id.id,
+                "name": "foo:pagersame2",
+                "ident": "pagersame2",
+                "alt_currency_id": self.currencyA.id,
+                "status": "active",
+            }
+        )
+
+        runs = [self._flatten(self._search_pages(limit=1)) for _run in range(2)]
+
+        self.assertEqual(runs[0], runs[1])
+        self.assertCountEqual(
+            [wallets for _name, wallets in runs[0]],
+            [[first.ident], ["pagersame2"]],
+        )
+
+    def test_partner_without_public_profile_does_not_shorten_a_page(self):
+        orphan = self.ResPartner.create({"name": "Pager Orphan"})
+        orphan.public_profile_id = False
+        self.ResWallet.create(
+            {
+                "partner_id": orphan.id,
+                "name": "foo:pagerorphan",
+                "ident": "pagerorphan",
+                "label": "Pager orphan",
+                "alt_currency_id": self.currencyA.id,
+                "status": "active",
+            }
+        )
+        self._create_pager("Pager A")
+        self._create_pager("Pager B")
+        self._create_pager("Pager C")
+
+        pages = self._search_pages(limit=2)
+
+        self.assertEqual([[name for name, _ in page] for page in pages],
+                         [["Pager A", "Pager B"], ["Pager C"]])
+
+    def test_limit_and_offset_bounds(self):
+        for name in ("Pager A", "Pager B", "Pager C"):
+            self._create_pager(name)
+        service = self._get_service()
+        common = {
+            "backend_keys": [f"{self.currencyA.engine}:{self.currencyA.ident}"],
+            "value": "pager",
+            "order": "name asc",
+        }
+
+        everything = service._search_recipients_common(offset=0, limit=None, **common)
+        beyond = service._search_recipients_common(offset=10, limit=2, **common)
+
+        self.assertEqual([row["name"] for row in everything["rows"]],
+                         ["Pager A", "Pager B", "Pager C"])
+        self.assertEqual(beyond, {"count": 0, "rows": []})
+
+    def test_restriction_rule_domain_matches_the_computed_recipients(self):
+        rule = self.env["wallet.restriction.rule"].create(
+            {
+                "name": "Haddock",
+                "sender_wallet_domain": "[]",
+                "recipient_wallet_domain": f"[('id', '=', {self.wallet_A_3.id})]",
+            }
+        )
+
+        self.assertEqual(
+            self.ResWallet.search(rule._get_recipient_domain()),
+            rule.recipients_matched_by_rule,
+        )
+        # An empty recipient domain is a configuration error, as before.
+        rule.recipient_wallet_domain = False
+        with self.assertRaises(ValueError):
+            rule._get_recipient_domain()

@@ -1,5 +1,6 @@
 from odoo.addons.lcc_lokavaluto_app_connection.models.wallet import ResWallet
 from odoo import models, fields, api
+from odoo.osv import expression
 from odoo.tools.safe_eval import safe_eval
 
 
@@ -31,8 +32,18 @@ class WalletRestrictionRule(models.Model):
         Wallet = self.env["res.wallet"].sudo()
         for rule in self:
             rule.recipients_matched_by_rule = Wallet.search(
-                safe_eval(rule.recipient_wallet_domain)
+                rule._get_recipient_domain()
             )
+
+    def _get_recipient_domain(self):
+        """Return the ``res.wallet`` domain of the recipients this rule allows.
+
+        Used both to list recipients and to check a transaction, so that
+        both always agree. An empty ``recipient_wallet_domain`` is not a
+        valid domain and raises, as it always did.
+        """
+        self.ensure_one()
+        return expression.normalize_domain(safe_eval(self.recipient_wallet_domain))
 
     def recipient_is_allowed_by_rule(self, recipient: ResWallet) -> bool:
         return recipient in self.recipients_matched_by_rule

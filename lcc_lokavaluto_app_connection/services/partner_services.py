@@ -6,6 +6,7 @@ from odoo.exceptions import (
     MissingError,
 )
 from odoo.http import request
+from odoo.osv import expression
 from ..tools import (
     WALLET_ACCOUNTS_MANAGER,
     WALLET_FULL_MANAGER,
@@ -441,17 +442,7 @@ class PartnerService(Component):
             limit=params.limit or 0, offset=params.offset or 0,
             order=params.order or "name",
         )
-        rows = []
-        for partner in partners:
-            profile = partner.lcc_profile_info()
-            if not profile:
-                continue
-            wallets = recipients.filtered(lambda w: w.partner_id == partner)
-            row = profile[0]
-            row["monujo_backends"] = wallets._update_search_data(currency_uris)
-            row["wallet_labels"] = wallets._get_public_labels(currency_uris)
-            rows.append(row)
-        return {"count": len(rows), "rows": rows}
+        return self._get_recipient_rows(recipients, currency_uris, partners)
 
     @restapi.method(
         [
@@ -593,94 +584,68 @@ class PartnerService(Component):
         _logger.debug(f"DOMAIN: {domain}")
         return domain
 
+    def _get_recipient_rule_domain(self, currency_uris, sender_wallet_ident=None):
+        """Return the domain of recipients allowed to the sender wallet.
+
+        The sender wallet is resolved like for a transaction check. Without
+        sender wallet or matching restriction rule, every recipient is
+        allowed and the domain is empty.
+
+        Raises the errors of ``res.wallet._get_sender_wallet()`` when
+        ``sender_wallet_ident`` does not designate a wallet of the user.
+        """
+        sender_wallet = self.env["res.wallet"].sudo()._get_sender_wallet(
+            self.env.user.partner_id,
+            wallet_ref=sender_wallet_ident,
+            currency_uris=currency_uris,
+        )
+        if not sender_wallet:  # an empty recordset is falsy
+            return []
+        rule = sender_wallet.get_first_matching_restriction_rule()
+        if not rule:
+            return []
+        return rule._get_recipient_domain()
+
     def _build_recipients_set(
             self,
-            currency_uris,
             domain,
             value="",
             offset=0,
             limit=None,
-            order="name asc",
-            sender_wallet_ident=None,
-            apply_restriction_rules=False,
+            order="partner_public_name asc",
     ):
-        """Build the searched recipients set.
+        """Return the matching wallets of one page of recipient partners.
 
-        Orders by favorites first, and optionally enforces wallet
-        restriction rules.
+        ``offset`` and ``limit`` count partners, not wallets: a page holds
+        ``limit`` partners (fewer only on the last page), each with all of
+        its wallets matching ``domain``. ``domain`` must already contain
+        every condition, restriction rules included: nothing is removed
+        after the page is cut.
 
-        Args:
-            extra_domain: additional Odoo domain clauses to inject
-                into the search (e.g. status filters).
+        Favorites come first, then, only when a search ``value`` is given,
+        the other partners. As ``is_favorite`` cannot be stored, two
+        searches fake this order. ``partner_id`` and ``id`` end the order
+        so that pages are stable between requests, homonyms included.
 
-        As ``is_favorite`` cannot be stored, it can't be used
-        here for a direct search. Two search are implemented to fake an
-        order by ``is_favorite``
-
-        Upon empty search string, returns favorites only.
-        Always orders by favorite first.
+        Returns a ``res.wallet`` recordset, partners in page order.
         """
-
         rpb = self.env["res.wallet"].sudo()
-        recipients_fav = rpb.search(
-            [("partner_id.favorite_user_ids", "in", self.env.uid), *domain],
-            limit=limit,
-            offset=offset,
-            order=order,
-        )
-        _logger.debug(f"recipients_fav: {recipients_fav}")
-        len_recipients = len(recipients_fav)
-        recipients = recipients_fav
-        if (limit is None or len_recipients < limit) and value:
-            if len_recipients == 0:
-                fav_count = (
-                    0
-                    if offset == 0
-                    else rpb.search_count(
-                        [("partner_id.favorite_user_ids", "in", self.env.uid), *domain],
-                    )
-                )
-                offset -= fav_count
-            else:
-                if limit is not None:
-                    limit -= len_recipients
+        # Without a usable order, keep the model's default order as before.
+        order = f"{order or rpb._order}, partner_id, id"
+        favorite = ("partner_id.favorite_user_ids", "in", self.env.uid)
+        not_favorite = ("partner_id.favorite_user_ids", "not in", self.env.uid)
+        end = None if limit is None else offset + limit
 
-                offset = 0
+        wallets = rpb.search(expression.AND([[favorite], domain]), order=order)
+        partner_ids = list(dict.fromkeys(wallets.partner_id.ids))
+        if value and (end is None or len(partner_ids) < end):
+            others = rpb.search(expression.AND([[not_favorite], domain]), order=order)
+            wallets |= others
+            partner_ids.extend(dict.fromkeys(others.partner_id.ids))
 
-            if limit != 0:
-                recipients_no_fav = rpb.search(
-                    [("partner_id.favorite_user_ids", "not in", self.env.uid), *domain],
-                    limit=limit,
-                    offset=offset,
-                    order=order,
-                )
-                _logger.debug(f"recipients_no_fav: {recipients_no_fav}")
-                recipients |= recipients_no_fav
+        page_partner_ids = set(partner_ids[offset:end])
+        recipients = wallets.filtered(lambda w: w.partner_id.id in page_partner_ids)
         _logger.debug(f"recipients: {recipients}")
-
-        if apply_restriction_rules:
-            sender_wallet = rpb._get_sender_wallet(
-                self.env.user.partner_id,
-                wallet_ref=sender_wallet_ident,
-                currency_uris=currency_uris,
-            )
-
-            if (
-                sender_wallet
-            ):  # notice : bool(self.env["res.wallet"]) returns False
-                matched_wallet_restriction_rule = (
-                    sender_wallet.get_first_matching_restriction_rule()
-                )
-                if matched_wallet_restriction_rule:
-                    recipients = [
-                        recipient_wallet
-                        for recipient_wallet in recipients
-                        if matched_wallet_restriction_rule.recipient_is_allowed_by_rule(
-                            recipient_wallet,
-                        )
-                    ]
-                # if no wallet restriction rule matches, all recipients are allowed
-
         return recipients
 
     def _search_recipients_common(
@@ -697,8 +662,10 @@ class PartnerService(Component):
     ):
         """Search recipients by profile or wallet name, email, phone or website_url.
 
-        Resolves backend_keys to currencies, get search domain,
-        build recipients set, and group recipients by partner.
+        Resolves backend_keys to currencies, builds the search domain (with
+        the sender wallet's restriction rule when ``apply_restriction_rules``),
+        then returns one page of partners, each with its matched wallets.
+        ``offset`` and ``limit`` count partners.
         """
         backend_keys = set(self.env.user.partner_id.backends()) & set(
             backend_keys,
@@ -713,39 +680,46 @@ class PartnerService(Component):
             website_url,
             extra_domain,
         )
+        if apply_restriction_rules:
+            domain = expression.AND([
+                domain,
+                self._get_recipient_rule_domain(currency_uris, sender_wallet_ident),
+            ])
         offset = offset or 0
         limit = limit or None
         order = _recipient_order_normalize(order or "name asc")
 
         recipients = self._build_recipients_set(
-            currency_uris,
             domain,
             value,
             offset,
             limit,
             order,
-            sender_wallet_ident,
-            apply_restriction_rules
         )
 
-        ## Group the matched wallets by partner, in search order
-        wallets_by_partner = {}
-        for wallet in recipients:
-            partner = wallet.partner_id
-            wallets_by_partner[partner] = (
-                wallets_by_partner.get(partner, wallet.browse()) | wallet
-            )
-        rows = []
-        for partner, wallets in wallets_by_partner.items():
-            lcc_profile_info = partner.lcc_profile_info()
-            if not lcc_profile_info:
-                continue
-            row = lcc_profile_info[0]
-            # Only the partner's wallets matched by the search
-            row["monujo_backends"] = wallets._update_search_data(currency_uris)
-            row["wallet_labels"] = wallets._get_public_labels(currency_uris)
-            rows.append(row)
+        return self._get_recipient_rows(recipients, currency_uris)
 
+    def _get_recipient_rows(self, wallets, currency_uris, partners=None):
+        """Return one recipient row per partner, listing only ``wallets``.
+
+        A row holds the public profile of a partner and, among its
+        wallets, those given here: not its other wallets. Rows follow the
+        order of ``partners`` when given, otherwise the order in which
+        the partners first appear in ``wallets``. A partner without
+        public profile gives no row.
+        """
+        if partners is None:
+            partners = wallets.partner_id
+        rows = []
+        for partner in partners:
+            profile = partner.lcc_profile_info()
+            if not profile:
+                continue
+            listed = wallets.filtered(lambda w: w.partner_id == partner)
+            row = profile[0]
+            row["monujo_backends"] = listed._update_search_data(currency_uris)
+            row["wallet_labels"] = listed._get_public_labels(currency_uris)
+            rows.append(row)
         return {"count": len(rows), "rows": rows}
 
     def _prepare_params(self, params):
