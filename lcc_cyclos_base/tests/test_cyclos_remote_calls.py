@@ -175,7 +175,9 @@ class TestCyclosRemoteCalls(TransactionComponentCase):
             "base.group_user",
             "lcc_lokavaluto_app_connection.group_wallet_accounts_manager",
         )
-        partner = self.env["res.partner"].create({"name": "New Member"})
+        partner = self.env["res.partner"].create(
+            {"name": "New Member", "email": "new.member@example.com"}
+        )
         wizard = (
             self.env["create.cyclos.wallet"]
             .with_user(manager)
