@@ -1,0 +1,231 @@
+import json
+from types import SimpleNamespace
+from unittest.mock import MagicMock, patch
+
+from odoo.exceptions import UserError
+from odoo.tests import tagged
+
+from .common import ComchainTestCase
+
+CURRENCY_MODULE = "odoo.addons.lcc_comchain_base.models.res_alt_currency"
+WALLET_MODULE = "odoo.addons.lcc_comchain_base.models.wallet"
+
+
+@tagged("technical_wallets")
+class TestComchainTechnicalWallets(ComchainTestCase):
+    """Safe and Odoo wallets are resolved in the currency they serve.
+
+    The same technical partners serve two currencies, and the wallets of the
+    other currency sort first by name: a "first wallet of the partner" lookup
+    picks the wrong one.
+    """
+
+    def setUp(self):
+        super().setUp()
+        self.Wallet = self.env["res.wallet"]
+        self.currency = self.comchain_currency
+        self.other_currency = self.env["res.alt.currency"].create(
+            {
+                "name": "Other Comchain",
+                "ident": "othercomchain",
+                "active": True,
+                "engine": "comchain",
+            }
+        )
+        self.safe_partner = self.env["res.partner"].create({"name": "Safe"})
+        self.odoo_partner = self.env["res.partner"].create({"name": "Odoo"})
+        self.other_safe = self._wallet(self.safe_partner, self.other_currency, "a5")
+        self.other_odoo = self._wallet(
+            self.odoo_partner, self.other_currency, "a0", pwd="other-pwd"
+        )
+        self.safe = self._wallet(self.safe_partner, self.currency, "f5")
+        self.odoo = self._wallet(self.odoo_partner, self.currency, "f0", pwd="pwd")
+        for currency in (self.currency, self.other_currency):
+            currency.write(
+                {
+                    "safe_wallet_partner_id": self.safe_partner.id,
+                    "odoo_wallet_partner_id": self.odoo_partner.id,
+                }
+            )
+        self.user_partner = self.env["res.partner"].create({"name": "Alice"})
+        self.user_wallet = self._wallet(self.user_partner, self.currency, "u1")
+
+    def _wallet(self, partner, currency, addr, pwd="", **vals):
+        return self.Wallet.create(
+            {
+                "name": f"comchain:{addr}",
+                "ident": addr,
+                "comchain_id": addr,
+                "alt_currency_id": currency.id,
+                "partner_id": partner.id,
+                "comchain_status": "active",
+                "comchain_wallet": json.dumps(addr),
+                "comchain_wallet_pwd": pwd,
+                **vals,
+            }
+        )
+
+    def _force_partner(self, wallet, partner):
+        """Move a wallet to ``partner`` bypassing the constraints."""
+        self.env.cr.execute(
+            "UPDATE res_wallet SET partner_id = %s WHERE id = %s",
+            (partner.id, wallet.id),
+        )
+        self.env.invalidate_all()
+
+    ## Resolver
+
+    def test_accessors_return_the_wallets_of_each_currency(self):
+        self.assertEqual(self.currency._get_safe_wallet(), self.safe)
+        self.assertEqual(self.currency._get_odoo_wallet(), self.odoo)
+        self.assertEqual(self.other_currency._get_safe_wallet(), self.other_safe)
+        self.assertEqual(self.other_currency._get_odoo_wallet(), self.other_odoo)
+
+    ## Reconversion detection
+
+    def _tx(self, addr_to, hash_, ident="testcomchain"):
+        return SimpleNamespace(
+            hash=hash_,
+            currency=SimpleNamespace(name=ident),
+            full_tx=SimpleNamespace(
+                is_cc_transaction=True,
+                status=0,
+                addr_to=f"0x{addr_to}",
+                addr_from="0xu1",
+                sent=150,
+                received_at=None,
+            ),
+        )
+
+    def _read_block(self, currency, txs):
+        pyc3l = MagicMock()
+        pyc3l.BlockByNumber.return_value.bc_txs = txs
+        with patch(f"{CURRENCY_MODULE}.pyc3l", pyc3l), patch(
+            "odoo.sql_db.Cursor.commit"
+        ) as commit:
+            result = list(currency._retrieve_last_debit_transactions(1, 1))
+        return result, pyc3l, commit
+
+    def test_reconversion_is_detected_on_the_safe_wallet_of_the_currency(self):
+        txs = [self._tx("a5", "0xother"), self._tx("f5", "0xown")]
+        result, _pyc3l, _commit = self._read_block(self.currency, txs)
+        self.assertEqual([tx["transaction_id"] for tx in result], ["0xown"])
+        self.assertEqual(result[0]["sender"], "comchain:u1")
+        self.assertEqual(result[0]["amount"], 1.5)
+
+    def test_missing_safe_wallet_stops_before_reading_any_block(self):
+        self.currency.safe_wallet_partner_id = False
+        pyc3l = MagicMock()
+        with patch(f"{CURRENCY_MODULE}.pyc3l", pyc3l), patch(
+            "odoo.sql_db.Cursor.commit"
+        ) as commit:
+            with self.assertRaisesRegex(UserError, "No safe wallet partner"):
+                list(self.currency._retrieve_last_debit_transactions(1, 1))
+        pyc3l.BlockByNumber.assert_not_called()
+        commit.assert_not_called()
+        self.assertEqual(self.currency.last_block_checked_nb, 0)
+
+    ## Top-up
+
+    def _top_up(self, wallet=None):
+        comchain_wallet = MagicMock()
+        comchain_wallet.transferOnBehalfOf.return_value = "tx-hash"
+        pyc3l = MagicMock()
+        pyc3l.Wallet.from_json.return_value = comchain_wallet
+        with patch(f"{WALLET_MODULE}.pyc3l", pyc3l), patch(
+            f"{WALLET_MODULE}.check_transaction_content", return_value=False
+        ):
+            result = (wallet or self.user_wallet)._credit_wallet(10)
+        return result, pyc3l, comchain_wallet
+
+    def test_top_up_uses_the_technical_wallets_of_the_currency(self):
+        result, pyc3l, comchain_wallet = self._top_up()
+        self.assertEqual(
+            result, {"success": True, "response": "tx-hash", "error": ""}
+        )
+        pyc3l.Wallet.from_json.assert_called_once_with(self.odoo.comchain_wallet)
+        comchain_wallet.unlock.assert_called_once_with("pwd")
+        comchain_wallet.transferOnBehalfOf.assert_called_once_with(
+            "0xf5",
+            "0xu1",
+            10,
+            message_from=self.currency.message_from,
+            message_to=self.currency.message_to,
+        )
+
+    def test_top_up_reports_a_misconfiguration_without_sending(self):
+        no_partner = self.env["res.partner"]
+        newcomer = self.env["res.partner"].create({"name": "New Odoo"})
+        cases = (
+            ("odoo_wallet_partner_id", no_partner, "No Odoo wallet partner"),
+            ("odoo_wallet_partner_id", newcomer, "has no wallet in currency"),
+            ("safe_wallet_partner_id", no_partner, "No safe wallet partner"),
+        )
+        for field, partner, message in cases:
+            with self.subTest(field=field, partner=partner.name):
+                self.currency[field] = partner
+                result, pyc3l, _wallet = self._top_up()
+                self.assertFalse(result["success"])
+                self.assertIn(message, result["error"])
+                pyc3l.Wallet.from_json.assert_not_called()
+                self.currency.write(
+                    {
+                        "safe_wallet_partner_id": self.safe_partner.id,
+                        "odoo_wallet_partner_id": self.odoo_partner.id,
+                    }
+                )
+
+    def test_top_up_refuses_an_ambiguous_odoo_wallet(self):
+        self._force_partner(
+            self._wallet(self.user_partner, self.currency, "f9"), self.odoo_partner
+        )
+        result, pyc3l, _wallet = self._top_up()
+        self.assertFalse(result["success"])
+        self.assertIn("comchain:f0, comchain:f9", result["error"])
+        pyc3l.Wallet.from_json.assert_not_called()
+
+    def test_failed_top_up_puts_the_credit_request_in_error(self):
+        self.currency.odoo_wallet_partner_id = False
+        request = self.env["credit.request"].create(
+            {
+                "wallet_id": self.user_wallet.id,
+                "amount": 10,
+                "state": "error",
+                "no_order": True,
+            }
+        )
+        with patch.object(
+            type(request),
+            "_compute_amount_to_credit",
+            return_value={"amount": 10},
+        ), patch(f"{WALLET_MODULE}.pyc3l") as pyc3l:
+            request._credit_wallet()
+        self.assertEqual(request.state, "error")
+        self.assertIn("No Odoo wallet partner", request.error_message)
+        pyc3l.Wallet.from_json.assert_not_called()
+
+    ## Gas refill
+
+    def test_gas_refill_skips_a_misconfigured_currency(self):
+        """A bad currency is logged; the next one is still refilled."""
+        broken = self.env["res.alt.currency"].create(
+            {"name": "Broken", "ident": "broken", "engine": "comchain"}
+        )
+        # Process the broken currency first.
+        currencies = broken | self.currency
+        sent = []
+
+        def send(wallet, dest, amount, message_from="", message_to=""):
+            sent.append((wallet, dest, amount))
+
+        with patch.object(
+            type(self.Wallet), "_send_nant_transaction", autospec=True,
+            side_effect=send,
+        ), patch.object(
+            type(self.env["res.alt.currency"]), "search", autospec=True,
+            return_value=currencies,
+        ), self.assertLogs(CURRENCY_MODULE, level="ERROR") as logs:
+            self.env["res.alt.currency"]._cron_auto_gas_filling()
+        self.assertEqual(sent, [(self.odoo, self.odoo, 0.00)])
+        self.assertIn("No Odoo wallet partner is configured for currency Broken",
+                      logs.output[0])

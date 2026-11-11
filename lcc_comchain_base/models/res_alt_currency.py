@@ -3,6 +3,7 @@ import logging
 from pyc3l import Pyc3l
 
 from odoo import api, fields, models
+from odoo.exceptions import UserError
 
 
 pyc3l = Pyc3l()
@@ -26,10 +27,19 @@ class AlternativeCurrency(models.Model):
         ondelete={"comchain": "cascade"},
     )
     safe_wallet_partner_id = fields.Many2one(
-        "res.partner", string="Safe Wallet Partner", tracking=True
+        "res.partner",
+        string="Safe Wallet Partner",
+        tracking=True,
+        help="Partner holding the currency's reserve. Top-ups are paid from "
+        "its wallet and reconversions are paid to it. It must have exactly "
+        "one wallet in this currency.",
     )
     odoo_wallet_partner_id = fields.Many2one(
-        "res.partner", string="Odoo Wallet Partner", tracking=True
+        "res.partner",
+        string="Odoo Wallet Partner",
+        tracking=True,
+        help="Partner holding the wallet Odoo signs top-ups with. It must have "
+        "exactly one wallet in this currency.",
     )
     message_from = fields.Char("Message from", default=_default_messages, tracking=True)
     message_to = fields.Char("Message to", default=_default_messages, tracking=True)
@@ -81,6 +91,10 @@ class AlternativeCurrency(models.Model):
                 f"({start_block_id} > {end_block_id})"
             )
 
+        # Resolve the safe wallet before reading any block, so that a
+        # configuration error stops the check before anything is committed.
+        safe_wallet_address = self._get_safe_wallet().comchain_id
+
         # Loop on all the blocks range
         _logger.info(
             f"Start reconversion check on Comchain from block {start_block_id} "
@@ -105,10 +119,7 @@ class AlternativeCurrency(models.Model):
                         f"Transaction {tx.hash} is ignored because status is not 0",
                     )
                     continue  # this transaction has been refused by the smart contract
-                if (
-                    full_tx.addr_to.removeprefix("0x")
-                    != self.safe_wallet_partner_id.lcc_backend_ids[0].comchain_id
-                ):
+                if full_tx.addr_to.removeprefix("0x") != safe_wallet_address:
                     _logger.info(
                         f"Transaction {tx.hash} is ignored because is not towards the Safe Wallet",
                     )
@@ -144,6 +155,17 @@ class AlternativeCurrency(models.Model):
     def _safe_wallet_partners(self):
         return [*super()._safe_wallet_partners(), self.safe_wallet_partner_id]
 
+    def _get_safe_wallet(self):
+        self.ensure_one()
+        if self.engine != "comchain":
+            return super()._get_safe_wallet()
+        return self._get_technical_wallet(self.safe_wallet_partner_id, "safe wallet")
+
+    def _get_odoo_wallet(self):
+        """Return the wallet Odoo signs top-ups and gas refills with."""
+        self.ensure_one()
+        return self._get_technical_wallet(self.odoo_wallet_partner_id, "Odoo wallet")
+
     def _cron_auto_gas_filling(self, currency_uri=None):
         """Fill the Odoo wallet with Gas by sending a 0 unit transaction.
 
@@ -168,12 +190,16 @@ class AlternativeCurrency(models.Model):
             if alt_currency.engine != "comchain":
                 continue
 
-            # Get Odoo wallets
-            odoo_wallet_1 = alt_currency.odoo_wallet_partner_id.lcc_backend_ids[0]
+            # A misconfigured currency must not stop the refill of the others.
+            try:
+                odoo_wallet = alt_currency._get_odoo_wallet()
+            except UserError as e:
+                _logger.error("Gas filling skipped: %s", e.args[0])
+                continue
             message = "Gas filling transaction."
 
             # Send 0 unit transaction to himself to generate gas.
-            odoo_wallet_1._send_nant_transaction(odoo_wallet_1, 0.00, message)
+            odoo_wallet._send_nant_transaction(odoo_wallet, 0.00, message)
 
     def _cron_check_credit_requests_in_error(self):
         """Check credit requests in error.

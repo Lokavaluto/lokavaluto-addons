@@ -9,7 +9,7 @@ from pyc3l.ApiHandling import APIError
 from odoo import api, fields, models
 
 from odoo.addons.lcc_lokavaluto_app_connection import tools
-from odoo.exceptions import MissingError
+from odoo.exceptions import MissingError, UserError
 
 
 pyc3l = Pyc3l()
@@ -240,8 +240,14 @@ class ResWallet(models.Model):
         if self.type != "comchain":
             return res
 
-        # Get Odoo wallet
-        odoo_wallet = self.alt_currency_id.odoo_wallet_partner_id.lcc_backend_ids[0]
+        # Get the technical wallets of the currency
+        alt_currency = self.alt_currency_id
+        try:
+            odoo_wallet = alt_currency._get_odoo_wallet()
+            safe_wallet = alt_currency._get_safe_wallet()
+        except UserError as e:
+            _logger.error("Top-up of wallet %s not sent: %s", self.name, e.args[0])
+            return {"success": False, "response": "", "error": e.args[0]}
         try:
             comchain_odoo_wallet = pyc3l.Wallet.from_json(odoo_wallet.comchain_wallet)
         except Exception as e:
@@ -264,11 +270,10 @@ class ResWallet(models.Model):
             }
 
         # Send a transaction
-        alt_currency = self.alt_currency_id
         response = ""
         try:
             response = comchain_odoo_wallet.transferOnBehalfOf(
-                f"0x{alt_currency.safe_wallet_partner_id.lcc_backend_ids[0].comchain_id}",
+                f"0x{safe_wallet.comchain_id}",
                 f"0x{self.comchain_id}",
                 amount,
                 message_from=self.alt_currency_id.message_from,
