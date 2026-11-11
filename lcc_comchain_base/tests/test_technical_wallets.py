@@ -229,3 +229,41 @@ class TestComchainTechnicalWallets(ComchainTestCase):
         self.assertEqual(sent, [(self.odoo, self.odoo, 0.00)])
         self.assertIn("No Odoo wallet partner is configured for currency Broken",
                       logs.output[0])
+
+    ## Credentials sent to the app
+
+    def _credentials_safe_recipient(self):
+        user = self._make_users("bob")
+        safe_user = self._make_users("safe")
+        self._force_partner(self.safe, safe_user.partner_id)
+        self._force_partner(self.other_safe, safe_user.partner_id)
+        for currency in (self.currency, self.other_currency):
+            currency.safe_wallet_partner_id = safe_user.partner_id
+        wallet = self._make_comchain_wallet(user, addr="b1")
+        self.env["reconversion.rule"].create(
+            {
+                "name": "Reconversion of b1",
+                "wallet_domain": f"[('id', '=', {wallet.id})]",
+                "is_reconversion_allowed": True,
+            }
+        )
+        return wallet, safe_user.partner_id
+
+    def test_credentials_list_only_the_safe_wallet_of_the_currency(self):
+        wallet, _safe_partner = self._credentials_safe_recipient()
+        data = wallet.get_wallet_json_data()
+        self.assertEqual(
+            data["safe_wallet_recipient"]["monujo_backends"],
+            {"comchain:testcomchain": ["f5"]},
+        )
+
+    def test_credentials_without_safe_wallet_when_it_is_ambiguous(self):
+        wallet, safe_partner = self._credentials_safe_recipient()
+        self._force_partner(self._wallet(self.user_partner, self.currency, "f6"),
+                            safe_partner)
+        with self.assertLogs(WALLET_MODULE, level="ERROR") as logs:
+            data = wallet.get_wallet_json_data()
+        self.assertNotIn("safe_wallet_recipient", data)
+        self.assertIn("has several wallets in currency", logs.output[0])
+        # The rest of the credentials is still returned.
+        self.assertEqual(data["type"], "comchain:testcomchain")

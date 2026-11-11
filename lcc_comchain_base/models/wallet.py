@@ -186,17 +186,17 @@ class ResWallet(models.Model):
                 if len(safe_wallet_profile_info) > 1:
                     raise ValueError("Safe partner has more than one public profile")
 
-                ## Safe wallet is configured and has a public profile
-                data["safe_wallet_recipient"] = safe_wallet_profile_info[0]
-
-                monujo_backends = (
-                    safe_wallet_partner.lcc_backend_ids._update_search_data(
-                        [self.alt_currency_id.uri]
-                    )
-                )
-                if len(monujo_backends) > 1:
-                    raise ValueError("Safe partner has more than one wallet")
-                data["safe_wallet_recipient"]["monujo_backends"] = monujo_backends
+                ## Safe wallet is configured and has a public profile. Login
+                ## must not fail on a configuration error: log it instead.
+                try:
+                    safe_wallet = self.alt_currency_id.sudo()._get_safe_wallet()
+                except UserError as e:
+                    _logger.error("Safe wallet recipient not sent: %s", e.args[0])
+                else:
+                    data["safe_wallet_recipient"] = safe_wallet_profile_info[0]
+                    data["safe_wallet_recipient"][
+                        "monujo_backends"
+                    ] = safe_wallet._update_search_data([self.alt_currency_id.uri])
 
             else:
                 _logger.error(
