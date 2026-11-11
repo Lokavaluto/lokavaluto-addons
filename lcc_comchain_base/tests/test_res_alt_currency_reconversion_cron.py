@@ -42,6 +42,9 @@ class TestResWallet(TransactionComponentCase):
 
         pyc3l = Pyc3l()
         currency = self._create_alt_currency()
+        partner = self._create_res_partner("Safe")
+        self._create_res_partner_backend(partner, currency, ident="123")
+        currency.safe_wallet_partner_id = partner.id
         # Mock the transaction data returned by Pyc3l
         mock("Pyc3l.BlockByNumber", returns=Mock("transactions", bc_txs=[]))
 

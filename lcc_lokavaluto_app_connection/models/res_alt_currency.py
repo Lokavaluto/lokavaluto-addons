@@ -2,6 +2,7 @@ import logging
 from datetime import datetime
 
 from odoo import api, fields, models
+from odoo.exceptions import UserError
 
 _logger = logging.getLogger(__name__)
 
@@ -62,6 +63,53 @@ class AlternativeCurrency(models.Model):
 
     def _safe_wallet_partners(self):
         return []
+
+    def _get_technical_wallet(self, partner, role):
+        """Return the single wallet that ``partner`` holds in this currency.
+
+        ``role`` names the wallet in error messages (e.g. "safe wallet").
+        Raise ``UserError`` when no partner is configured, or when the partner
+        has no wallet or several wallets in this currency. Archived wallets are
+        ignored.
+        """
+        self.ensure_one()
+        if not partner:
+            msg = f"No {role} partner is configured for currency {self.name}."
+            raise UserError(msg)
+        wallets = self.env["res.wallet"].search(
+            [("partner_id", "=", partner.id), ("alt_currency_id", "=", self.id)]
+        )
+        if not wallets:
+            msg = (
+                f"The {role} partner {partner.name} (id: {partner.id}) "
+                f"has no wallet in currency {self.name}."
+            )
+            raise UserError(msg)
+        if len(wallets) > 1:
+            msg = (
+                f"The {role} partner {partner.name} (id: {partner.id}) "
+                f"has several wallets in currency {self.name}: "
+                f"{', '.join(wallets.mapped('name'))}."
+            )
+            raise UserError(msg)
+        if wallets.status != "active":
+            _logger.warning(
+                "The %s %s of currency %s is not active (status: %s).",
+                role,
+                wallets.name,
+                self.name,
+                wallets.status,
+            )
+        return wallets
+
+    def _get_safe_wallet(self):
+        """Return the wallet holding this currency's reserve.
+
+        Each engine add-on overrides this for its own currencies.
+        """
+        self.ensure_one()
+        msg = f"Currency {self.name} has no safe wallet for engine {self.engine}."
+        raise UserError(msg)
 
     def get_currency_json_data(self):
         """Return normalized currency's data"""
