@@ -1,3 +1,4 @@
+from odoo.exceptions import ValidationError
 from odoo.tests import tagged
 from odoo.tests.common import TransactionCase
 
@@ -76,3 +77,12 @@ class TestCyclosTechnicalWallets(TransactionCase):
             data = self.user_wallet.get_wallet_json_data()
         self.assertNotIn("safe_wallet_recipient", data)
         self.assertIn("has several wallets in currency cyclost", logs.output[0])
+
+    def test_second_wallet_of_the_debit_partner_is_refused(self):
+        with self.assertRaisesRegex(ValidationError, "cannot have several wallets"):
+            with self.env.cr.savepoint():
+                self._wallet(self.safe_partner, self.currency, "f7")
+        self._wallet(self.user_partner, self.currency, "u2")
+        with self.assertRaisesRegex(ValidationError, "cannot have several wallets"):
+            with self.env.cr.savepoint():
+                self.currency.cyclos_debit_wallet_partner = self.user_partner

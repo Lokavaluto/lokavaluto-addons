@@ -2,7 +2,7 @@ import logging
 from datetime import datetime
 
 from odoo import api, fields, models
-from odoo.exceptions import UserError
+from odoo.exceptions import UserError, ValidationError
 
 _logger = logging.getLogger(__name__)
 
@@ -110,6 +110,41 @@ class AlternativeCurrency(models.Model):
         self.ensure_one()
         msg = f"Currency {self.name} has no safe wallet for engine {self.engine}."
         raise UserError(msg)
+
+    def _technical_wallet_partners(self):
+        """Partners that may hold only one wallet in this currency.
+
+        Each engine add-on adds the partners of its technical wallets.
+        """
+        self.ensure_one()
+        return self.env["res.partner"]
+
+    def _check_technical_wallet_partners(self, partners=None):
+        """Refuse a technical partner holding several wallets in a currency.
+
+        Only check ``partners`` when given, so that one wallet change is not
+        refused because of another partner's existing configuration.
+        """
+        Wallet = self.env["res.wallet"]
+        for currency in self:
+            technical = currency._technical_wallet_partners()
+            if partners is not None:
+                technical &= partners
+            for partner in technical:
+                wallets = Wallet.search(
+                    [
+                        ("partner_id", "=", partner.id),
+                        ("alt_currency_id", "=", currency.id),
+                    ]
+                )
+                if len(wallets) > 1:
+                    msg = (
+                        f"Partner {partner.name} (id: {partner.id}) holds a "
+                        f"technical wallet of currency {currency.name} and "
+                        f"cannot have several wallets in it: "
+                        f"{', '.join(wallets.mapped('name'))}."
+                    )
+                    raise ValidationError(msg)
 
     def get_currency_json_data(self):
         """Return normalized currency's data"""
