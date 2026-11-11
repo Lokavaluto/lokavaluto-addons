@@ -192,6 +192,12 @@ class ResWallet(models.Model):
                 )
                 raise ValidationError(msg)
 
+    @api.constrains("partner_id", "alt_currency_id", "active")
+    def _check_technical_partner_wallets(self):
+        """A technical partner keeps a single wallet in each of its currencies."""
+        for wallet in self.filtered("active"):
+            wallet.alt_currency_id._check_technical_wallet_partners(wallet.partner_id)
+
     @api.depends("name", "type")
     def _compute_status(self):
         pass

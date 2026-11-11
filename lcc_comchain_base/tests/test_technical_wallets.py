@@ -2,7 +2,7 @@ import json
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
-from odoo.exceptions import UserError
+from odoo.exceptions import UserError, ValidationError
 from odoo.tests import tagged
 
 from .common import ComchainTestCase
@@ -80,6 +80,67 @@ class TestComchainTechnicalWallets(ComchainTestCase):
         self.assertEqual(self.currency._get_odoo_wallet(), self.odoo)
         self.assertEqual(self.other_currency._get_safe_wallet(), self.other_safe)
         self.assertEqual(self.other_currency._get_odoo_wallet(), self.other_odoo)
+
+    ## Constraints
+
+    def test_second_wallet_of_a_technical_partner_is_refused(self):
+        for partner in (self.safe_partner, self.odoo_partner):
+            with self.subTest(partner=partner.name):
+                with self.assertRaisesRegex(
+                    ValidationError, "cannot have several wallets"
+                ):
+                    with self.env.cr.savepoint():
+                        self._wallet(partner, self.currency, f"x{partner.id}")
+
+    def test_wallets_allowed_elsewhere_and_for_ordinary_partners(self):
+        third = self.env["res.alt.currency"].create(
+            {"name": "Third", "ident": "third", "engine": "comchain"}
+        )
+        self._wallet(self.safe_partner, third, "s3")
+        self._wallet(self.user_partner, self.currency, "u2")
+        self.assertEqual(
+            len(self.user_partner.lcc_backend_ids.filtered(
+                lambda w: w.alt_currency_id == self.currency
+            )),
+            2,
+        )
+
+    def test_archived_second_wallet_is_allowed_until_reactivated(self):
+        archived = self._wallet(
+            self.safe_partner, self.currency, "old", active=False
+        )
+        self.assertEqual(self.currency._get_safe_wallet(), self.safe)
+        with self.assertRaisesRegex(ValidationError, "cannot have several wallets"):
+            with self.env.cr.savepoint():
+                archived.active = True
+
+    def test_moving_a_wallet_to_a_technical_partner_is_refused(self):
+        with self.assertRaisesRegex(ValidationError, "cannot have several wallets"):
+            with self.env.cr.savepoint():
+                self.user_wallet.partner_id = self.safe_partner
+
+    def test_choosing_a_partner_with_several_wallets_is_refused(self):
+        self._wallet(self.user_partner, self.currency, "u2")
+        for field in ("safe_wallet_partner_id", "odoo_wallet_partner_id"):
+            with self.subTest(field=field):
+                with self.assertRaisesRegex(
+                    ValidationError, "cannot have several wallets"
+                ):
+                    with self.env.cr.savepoint():
+                        self.currency[field] = self.user_partner
+
+    def test_choosing_a_partner_without_wallet_is_allowed(self):
+        """The partner is usually chosen before its wallet is created."""
+        newcomer = self.env["res.partner"].create({"name": "New safe"})
+        self.currency.safe_wallet_partner_id = newcomer
+        with self.assertRaisesRegex(UserError, "has no wallet in currency"):
+            self.currency._get_safe_wallet()
+
+    def test_existing_misconfiguration_does_not_block_other_wallets(self):
+        """Only the partner of the changed wallet is checked."""
+        self._force_partner(self._wallet(self.user_partner, self.currency, "s2"),
+                            self.safe_partner)
+        self._wallet(self.user_partner, self.currency, "u3")
 
     ## Reconversion detection
 

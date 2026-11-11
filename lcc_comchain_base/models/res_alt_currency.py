@@ -166,6 +166,16 @@ class AlternativeCurrency(models.Model):
         self.ensure_one()
         return self._get_technical_wallet(self.odoo_wallet_partner_id, "Odoo wallet")
 
+    def _technical_wallet_partners(self):
+        partners = super()._technical_wallet_partners()
+        if self.engine == "comchain":
+            partners |= self.safe_wallet_partner_id | self.odoo_wallet_partner_id
+        return partners
+
+    @api.constrains("engine", "safe_wallet_partner_id", "odoo_wallet_partner_id")
+    def _check_comchain_technical_partners(self):
+        self._check_technical_wallet_partners()
+
     def _cron_auto_gas_filling(self, currency_uri=None):
         """Fill the Odoo wallet with Gas by sending a 0 unit transaction.
 
