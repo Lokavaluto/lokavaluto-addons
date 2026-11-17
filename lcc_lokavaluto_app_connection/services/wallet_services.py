@@ -71,6 +71,14 @@ class WalletService(Component):
         """
         wallet.sudo().active = False
 
+    def _set_favorite(self, wallet_ident, is_favorite):
+        """Set, unset or (``None``) toggle a wallet as favorite of the user."""
+        target = self._resolve_target_wallet(unquote(wallet_ident))
+        if is_favorite is None:
+            is_favorite = not target._filter_favorites()
+        target._set_favorite(is_favorite)
+        return {"is_favorite": is_favorite}
+
     def _get_wallet(self, wallet):
         """Return wallet account data from a resolved wallet record.
 
@@ -203,6 +211,28 @@ class WalletService(Component):
             raise ValidationError("[label-required] A wallet name is required.")
         target.sudo().label = label
         return {"label": target.label or ""}
+
+    @lcc_api([(["/<wallet_ident>/favorite/set"], "POST")])
+    @features("wallet/0")
+    def set_favorite(self, wallet_ident):
+        """Add a wallet to the favorite recipients of the caller.
+
+        A favorite is one wallet, not all the wallets of its owner, and it
+        belongs to the user, whatever wallet the user pays from.
+        """
+        return self._set_favorite(wallet_ident, True)
+
+    @lcc_api([(["/<wallet_ident>/favorite/unset"], "POST")])
+    @features("wallet/0")
+    def unset_favorite(self, wallet_ident):
+        """Remove a wallet from the favorite recipients of the caller."""
+        return self._set_favorite(wallet_ident, False)
+
+    @lcc_api([(["/<wallet_ident>/favorite/toggle"], "POST")])
+    @features("wallet/0")
+    def toggle_favorite(self, wallet_ident):
+        """Add or remove a wallet from the favorite recipients of the caller."""
+        return self._set_favorite(wallet_ident, None)
 
     @lcc_api(
         [(["/<wallet_ident>/contact-info"], "GET")],

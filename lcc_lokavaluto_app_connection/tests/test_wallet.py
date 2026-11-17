@@ -1,6 +1,8 @@
 from types import SimpleNamespace
 
 from odoo.exceptions import MissingError, ValidationError
+from odoo.modules.migration import load_script
+from odoo.modules.module import get_resource_path
 from odoo.tests.common import TransactionCase
 
 
@@ -427,6 +429,106 @@ class TestWalletLabel(TransactionCase):
     def test_several_unnamed_wallets_are_allowed(self):
         self.assertFalse(self.wallet.label)
         self.assertFalse(self._sibling().label)
+
+    ## Favorite marks follow the person when a wallet is replaced
+
+    def _fans(self, count=2):
+        return self.env["res.users"].create(
+            [{"name": f"Fan {i}", "login": f"fan{i}"} for i in range(count)]
+        )
+
+    def test_archiving_a_wallet_hands_its_favorites_to_the_newest_wallet(self):
+        fans = self._fans()
+        self.wallet.favorite_user_ids = fans
+        older = self._sibling("Older")
+        newest = self._sibling("Newest")
+        newest.favorite_user_ids = fans[0]
+
+        self.wallet.active = False
+
+        self.assertFalse(self.wallet.favorite_user_ids)
+        self.assertEqual(newest.favorite_user_ids, fans)
+        self.assertFalse(older.favorite_user_ids)
+
+    def test_favorites_are_not_handed_to_another_person_or_currency(self):
+        fans = self._fans()
+        self.wallet.favorite_user_ids = fans
+        other_currency = self.env["res.alt.currency"].create(
+            {"name": "Other", "ident": "othercurrency", "engine": "foo"}
+        )
+        foreign = self._sibling("Foreign", currency=other_currency)
+        stranger = self._sibling(
+            "Stranger", partner=self.env["res.partner"].create({"name": "Bob"})
+        )
+        archived = self._sibling("Archived", active=False)
+
+        self.wallet.active = False
+
+        self.assertEqual(self.wallet.favorite_user_ids, fans)
+        self.assertFalse((foreign | stranger | archived).favorite_user_ids)
+
+    def test_a_new_wallet_takes_the_favorites_left_on_archived_wallets(self):
+        fans = self._fans()
+        self.wallet.favorite_user_ids = fans
+        self.wallet.active = False
+        self.assertEqual(self.wallet.favorite_user_ids, fans)
+
+        replacement = self._sibling("Replacement")
+        later = self._sibling("Later")
+
+        self.assertEqual(replacement.favorite_user_ids, fans)
+        self.assertFalse(self.wallet.favorite_user_ids)
+        self.assertFalse(later.favorite_user_ids)
+
+    def test_an_archived_wallet_reactivated_keeps_its_favorites(self):
+        fans = self._fans()
+        self.wallet.favorite_user_ids = fans
+        self.wallet.active = False
+        self.wallet.active = True
+
+        self.assertEqual(self.wallet.favorite_user_ids, fans)
+
+    def test_other_writes_leave_the_favorites_alone(self):
+        fans = self._fans()
+        self.wallet.favorite_user_ids = fans
+        self._sibling("Other")
+
+        self.wallet.write({"status": "blocked", "active": True})
+        self.wallet.label = "Shop"
+
+        self.assertEqual(self.wallet.favorite_user_ids, fans)
+
+    def test_migration_gives_partner_favorites_to_all_their_wallets(self):
+        fans = self._fans(3)
+        partner = self.wallet.partner_id
+        sibling = self._sibling("Sibling")
+        archived = self._sibling("Archived", active=False)
+        stranger = self._sibling(
+            "Stranger", partner=self.env["res.partner"].create({"name": "Bob"})
+        )
+        # Neither the creator nor anybody else is a favorite user by default
+        (partner | stranger.partner_id).favorite_user_ids = [(5, 0, 0)]
+        partner.favorite_user_ids = fans[:2]
+        sibling.favorite_user_ids = fans[0]
+        walletless = self.env["res.partner"].create({"name": "No wallet"})
+        walletless.favorite_user_ids = fans
+        self.env.flush_all()
+
+        script = load_script(
+            get_resource_path(
+                "lcc_lokavaluto_app_connection",
+                "migrations", "16.0.1.9.0", "post-migrate.py",
+            ),
+            "lcc_lokavaluto_app_connection",
+        )
+        script.migrate(self.env.cr, "16.0.1.8.0")
+        self.env.invalidate_all()
+
+        for wallet in (self.wallet, sibling, archived):
+            with self.subTest(wallet=wallet.label):
+                self.assertEqual(wallet.favorite_user_ids, fans[:2])
+        self.assertFalse(stranger.favorite_user_ids)
+        self.assertEqual(partner.favorite_user_ids, fans[:2])
 
     def test_names_saved_before_the_rules_survive_other_writes(self):
         """Only writing the name checks it: status changes still work."""

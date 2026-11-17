@@ -276,7 +276,7 @@ class TestPartnerServiceSearchRecipients(TransactionComponentCase):
         service = self._get_service()
         currency_uris = [self.currencyA.uri]
         # Mark user_2 (Tintin) as a favorite of user_1
-        self.partner_2.write({"favorite_user_ids": [(4, self.user_1.id)]})
+        self.wallet_A_2.favorite_user_ids = [(4, self.user_1.id)]
 
         domain = service._build_search_recipients_domain(
             currency_uris=currency_uris,
@@ -295,7 +295,7 @@ class TestPartnerServiceSearchRecipients(TransactionComponentCase):
         service = self._get_service()
         currency_uris = [self.currencyA.uri]
         # Mark user_2 (Tintin) as a favorite of user_1
-        self.partner_2.write({"favorite_user_ids": [(4, self.user_1.id)]})
+        self.wallet_A_2.favorite_user_ids = [(4, self.user_1.id)]
 
         domain = service._build_search_recipients_domain(
             currency_uris=currency_uris,
@@ -319,7 +319,7 @@ class TestPartnerServiceSearchRecipients(TransactionComponentCase):
         """_search_recipients_common without value should return favorites."""
         service = self._get_service()
         currency_A_backend_key = f"{self.currencyA.engine}:{self.currencyA.ident}"
-        self.partner_2.write({"favorite_user_ids": [(4, self.user_1.id)]})
+        self.wallet_A_2.favorite_user_ids = [(4, self.user_1.id)]
 
         result = service._search_recipients_common(
             backend_keys=[currency_A_backend_key],
@@ -592,11 +592,13 @@ class TestPartnerServiceSearchRecipients(TransactionComponentCase):
     # ── Tests for pagination: pages are counted in partners ─────
 
     def _create_pager(self, name, wallet_count=1, favorite=False):
-        """Create a recipient matching "pager" with ``wallet_count`` wallets."""
+        """Create a recipient matching "pager" with ``wallet_count`` wallets.
+
+        ``favorite`` marks all the wallets as favorites of ``user_1``, or
+        only the wallets whose indexes are given.
+        """
         user = self.ResUsers.create({"name": name, "login": name.lower()})
         partner = user.partner_id
-        if favorite:
-            partner.write({"favorite_user_ids": [(4, self.user_1.id)]})
         wallets = self.ResWallet.browse()
         for index in range(wallet_count):
             ident = f"{name.lower().replace(' ', '')}w{index}"
@@ -609,7 +611,19 @@ class TestPartnerServiceSearchRecipients(TransactionComponentCase):
                     "status": "active",
                 }
             )
+        favorites = wallets if favorite is True else self.ResWallet.browse(
+            [wallets[index].id for index in favorite or ()]
+        )
+        favorites.write({"favorite_user_ids": [(4, self.user_1.id)]})
         return wallets
+
+    def _search_rows(self, value="pager", limit=30):
+        return self._get_service().search_recipients(
+            recipients_search_info=PartnerSearchInfo(
+                value=value, backend_keys=["foo:currencyA"], offset=0, limit=limit,
+                order="is_favorite desc, name",
+            )
+        )["rows"]
 
     def _search_pages(self, value="pager", limit=2, method="search_recipients"):
         """Read every page like LokAPI does, returning the list of pages.
@@ -785,6 +799,127 @@ class TestPartnerServiceSearchRecipients(TransactionComponentCase):
 
         self.assertEqual([[name for name, _ in page] for page in pages],
                          [["Pager A"], ["Pager B"], []])
+
+    ## Favorites are set on wallets, not on partners
+
+    def test_empty_value_returns_only_the_favorite_wallets(self):
+        self._create_pager("Pager A", wallet_count=3, favorite=[1])
+        self._create_pager("Pager B", wallet_count=2)
+
+        rows = self._search_rows(value="")
+
+        self.assertEqual(
+            [(row["name"], row["monujo_backends"]["foo:currencyA"]) for row in rows],
+            [("Pager A", ["pageraw1"])],
+        )
+        self.assertEqual(rows[0]["wallet_favorites"], {"foo:currencyA": ["pageraw1"]})
+        self.assertTrue(rows[0]["is_favorite"])
+
+    def test_search_lists_every_matched_wallet_with_favorites_first(self):
+        self._create_pager("Pager A", wallet_count=2)
+        self._create_pager("Pager B", wallet_count=3, favorite=[2])
+
+        rows = self._search_rows()
+
+        self.assertEqual(
+            [(row["name"], row["monujo_backends"]["foo:currencyA"]) for row in rows],
+            [
+                ("Pager B", ["pagerbw2", "pagerbw0", "pagerbw1"]),
+                ("Pager A", ["pageraw0", "pageraw1"]),
+            ],
+        )
+        self.assertEqual(
+            [(row["wallet_favorites"], row["is_favorite"]) for row in rows],
+            [({"foo:currencyA": ["pagerbw2"]}, True), ({}, False)],
+        )
+
+    def test_favorites_filling_a_page_keep_their_other_wallets(self):
+        self._create_pager("Pager A", wallet_count=2, favorite=[1])
+        self._create_pager("Pager B", wallet_count=2, favorite=[0])
+        self._create_pager("Pager C")
+
+        pages = self._search_pages(limit=1)
+
+        self.assertEqual(pages, [
+            [("Pager A", ["pageraw0", "pageraw1"])],
+            [("Pager B", ["pagerbw0", "pagerbw1"])],
+            [("Pager C", ["pagercw0"])],
+            [],
+        ])
+
+    def test_favorites_of_another_user_are_ignored(self):
+        wallets = self._create_pager("Pager A")
+        wallets.favorite_user_ids = [(4, self.user_3.id)]
+
+        self.assertEqual(self._search_rows(value=""), [])
+        row = self._search_rows()[0]
+        self.assertEqual((row["wallet_favorites"], row["is_favorite"]), ({}, False))
+
+    def test_a_favorite_partner_without_favorite_wallet_is_not_listed(self):
+        wallets = self._create_pager("Pager A")
+        wallets.partner_id.write({"favorite_user_ids": [(4, self.user_1.id)]})
+
+        self.assertEqual(self._search_rows(value=""), [])
+        self.assertFalse(self._search_rows()[0]["is_favorite"])
+
+    def test_favorites_do_not_list_hidden_inactive_or_archived_wallets(self):
+        wallets = self._create_pager("Pager A", wallet_count=2, favorite=True)
+        for values in [
+            {"hide_in_search_results": True},
+            {"status": "to_confirm"},
+        ]:
+            with self.subTest(values=values):
+                wallets[0].write({"status": "active", "hide_in_search_results": False})
+                wallets[0].write(values)
+                row = self._search_rows(value="")[0]
+                self.assertEqual(row["wallet_favorites"], {"foo:currencyA": ["pageraw1"]})
+
+    def test_qr_lookup_tells_the_favorite_wallets(self):
+        wallets = self._create_pager("Pager A", wallet_count=2, favorite=[1])
+        service = self._get_service()
+
+        def lookup(wallet):
+            request = SimpleNamespace(params={
+                "data": {"rp": wallet.partner_id.id, "rpb": wallet.name},
+                "backend_keys": ["foo:currencyA"],
+            })
+            with patch.object(partner_services, "request", request):
+                return service.search_recipient_by_uri()
+
+        for wallet, is_favorite in ((wallets[0], False), (wallets[1], True)):
+            with self.subTest(wallet=wallet.ident):
+                result = lookup(wallet)
+                self.assertEqual(
+                    result["wallet_favorites"], {"foo:currencyA": ["pageraw1"]}
+                )
+                self.assertEqual(result["is_favorite"], is_favorite)
+
+    ## Endpoints of the apps that set favorites on partners
+
+    def test_partner_favorite_endpoints_act_on_all_the_wallets(self):
+        wallets = self._create_pager("Pager A", wallet_count=2)
+        other = self._create_pager("Pager B")
+        partner = wallets.partner_id
+        service = self._get_service()
+
+        def favorites():
+            wallets.invalidate_recordset()
+            return [self.user_1 in wallet.favorite_user_ids for wallet in wallets]
+
+        self.assertTrue(service.set_favorite(partner.id))
+        self.assertEqual(favorites(), [True, True])
+        self.assertIn(self.user_1, partner.favorite_user_ids)
+        self.assertTrue(service.unset_favorite(partner.id))
+        self.assertEqual(favorites(), [False, False])
+        self.assertNotIn(self.user_1, partner.favorite_user_ids)
+
+        # One favorite wallet makes the partner a favorite: toggling removes it
+        wallets[1].favorite_user_ids = [(4, self.user_1.id)]
+        service.new_toggle_favorite(partner.id)
+        self.assertEqual(favorites(), [False, False])
+        service.new_toggle_favorite(partner.id)
+        self.assertEqual(favorites(), [True, True])
+        self.assertFalse(other.favorite_user_ids)
 
     def test_homonyms_have_a_stable_order(self):
         first = self._create_pager("Pager Same")

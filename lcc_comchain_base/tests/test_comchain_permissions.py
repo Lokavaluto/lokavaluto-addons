@@ -340,6 +340,68 @@ class TestComchainPermissions(ComchainTestCase):
         with self.assertRaises(MissingError):
             self._call_get(alice, "0xbare")
 
+    ## Tests: wallet service favorite endpoints
+
+    def _call_favorite(self, caller, wallet_ident, action):
+        """Call a favorite endpoint ("set", "unset", "toggle")."""
+        mock_request = self._mock_request(caller, features_header="wallet/0")
+        service = self._get_wallet_service(caller.user)
+        with patch.object(svc, "request", mock_request):
+            return getattr(service, f"{action}_favorite")(wallet_ident)
+
+    def test_ws_favorite_is_set_on_one_wallet_of_the_recipient(self):
+        """Any user marks a single wallet, not all the wallets of its owner."""
+        alice = self._make_user_and_wallet("alice", comchain_type="0", addr="0xa")
+        bob = self._make_user_and_wallet("bob", comchain_type="0", addr="0xb")
+        bob_second = self._make_comchain_wallet(bob.user, addr="0xb2")
+        carol = self._make_user_and_wallet("carol", comchain_type="0", addr="0xc")
+        bob_second.favorite_user_ids = carol.user
+
+        self.assertEqual(
+            self._call_favorite(alice, "0xb", "set"), {"is_favorite": True}
+        )
+        self.assertEqual(
+            self._call_favorite(alice, "0xb", "set"), {"is_favorite": True}
+        )
+        self.assertEqual(bob.wallet.favorite_user_ids, alice.user)
+        self.assertEqual(bob_second.favorite_user_ids, carol.user)
+
+        self.assertEqual(
+            self._call_favorite(alice, "0xb", "unset"), {"is_favorite": False}
+        )
+        self.assertEqual(
+            self._call_favorite(alice, "0xb", "unset"), {"is_favorite": False}
+        )
+        self.assertFalse(bob.wallet.favorite_user_ids)
+        # Carol's favorite is not Alice's to remove
+        self._call_favorite(alice, "0xb2", "unset")
+        self.assertEqual(bob_second.favorite_user_ids, carol.user)
+
+    def test_ws_favorite_toggle(self):
+        alice = self._make_user_and_wallet("alice", comchain_type="0", addr="0xa")
+        bob = self._make_user_and_wallet("bob", comchain_type="0", addr="0xb")
+
+        self.assertEqual(
+            self._call_favorite(alice, "0xb", "toggle"), {"is_favorite": True}
+        )
+        self.assertEqual(bob.wallet.favorite_user_ids, alice.user)
+        self.assertEqual(
+            self._call_favorite(alice, "0xb", "toggle"), {"is_favorite": False}
+        )
+        self.assertFalse(bob.wallet.favorite_user_ids)
+
+    def test_ws_favorite_refuses_unknown_or_archived_wallets(self):
+        alice = self._make_user_and_wallet("alice", comchain_type="0", addr="0xa")
+        bob = self._make_user_and_wallet("bob", comchain_type="0", addr="0xb")
+        bob.wallet.active = False
+
+        for ident in ("0xb", "0xunknown"):
+            for action in ("set", "unset", "toggle"):
+                with self.subTest(ident=ident, action=action):
+                    with self.assertRaises(MissingError):
+                        self._call_favorite(alice, ident, action)
+        self.assertFalse(bob.wallet.favorite_user_ids)
+
     ## Tests: wallet service archive endpoint
 
     def _call_archive(self, caller, wallet_ident, features_header=None):

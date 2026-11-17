@@ -86,6 +86,14 @@ class ResWallet(models.Model):
     )
     tag_ids = fields.Many2many("wallet.tag", string="Tags", tracking=True)
     hide_in_search_results = fields.Boolean("Hide in search results")
+    favorite_user_ids = fields.Many2many(
+        "res.users",
+        "wallet_favorite_user_rel",
+        "wallet_id",
+        "user_id",
+        string="Favorite of",
+        help="Users who marked this wallet as a favorite recipient.",
+    )
 
     @api.depends("alt_currency_id", "ident")
     def _compute_wallet_uri(self):
@@ -122,6 +130,83 @@ class ResWallet(models.Model):
                     wallet.ident
                 ] = wallet.label
         return labels
+
+    def _filter_favorites(self):
+        """Return those of these wallets that are favorites of the current user."""
+        return self.sudo().search(
+            [("id", "in", self.ids), ("favorite_user_ids", "in", self.env.uid)]
+        )
+
+    def _get_favorite_idents(self, currency_uris):
+        """Idents of the current user's favorites among these wallets.
+
+        Grouped like ``monujo_backends``. Only currencies with a favorite
+        wallet are listed.
+        """
+        favorites = {}
+        for wallet in self._filter_favorites():
+            currency = wallet.alt_currency_id
+            if currency.active and currency.uri in currency_uris:
+                favorites.setdefault(f"{currency.engine}:{currency.ident}", []).append(
+                    wallet.ident
+                )
+        return favorites
+
+    def _set_favorite(self, is_favorite):
+        """Add these wallets to the current user's favorites, or remove them.
+
+        A favorite belongs to the user, whatever wallet the user pays from.
+        """
+        command = 4 if is_favorite else 3
+        self.sudo().write({"favorite_user_ids": [(command, self.env.uid)]})
+
+    def _move_favorites_to(self, target):
+        """Give the favorite marks of these wallets to ``target``, if any."""
+        users = self.favorite_user_ids
+        if not users or not target:
+            return
+        target.favorite_user_ids = [(4, user.id) for user in users]
+        self.write({"favorite_user_ids": [(5, 0, 0)]})
+
+    def _hand_over_favorites(self):
+        """Give the favorite marks of these archived wallets to their successor.
+
+        A person replacing a wallet, for instance after losing its password,
+        stays in the favorites of the people who pay that person: the marks
+        go to the newest non-archived wallet the owner has in the same
+        currency. Without such a wallet they stay on the archived wallet
+        until one is created (see ``_take_over_favorites``).
+        """
+        for wallet in self.sudo():
+            if not wallet.favorite_user_ids:
+                continue
+            successor = self.sudo().search(
+                [
+                    ("partner_id", "=", wallet.partner_id.id),
+                    ("alt_currency_id", "=", wallet.alt_currency_id.id),
+                    ("id", "!=", wallet.id),
+                ],
+                order="id desc",
+                limit=1,
+            )
+            wallet._move_favorites_to(successor)
+
+    def _take_over_favorites(self):
+        """Give these new wallets the favorite marks left on archived ones.
+
+        Marks only stay on an archived wallet when its owner had no other
+        wallet in that currency to receive them.
+        """
+        for wallet in self.sudo().filtered("active"):
+            archived = self.sudo().with_context(active_test=False).search(
+                [
+                    ("partner_id", "=", wallet.partner_id.id),
+                    ("alt_currency_id", "=", wallet.alt_currency_id.id),
+                    ("active", "=", False),
+                    ("favorite_user_ids", "!=", False),
+                ]
+            )
+            archived._move_favorites_to(wallet)
 
     @api.model
     def _normalize_label(self, label):
@@ -217,12 +302,18 @@ class ResWallet(models.Model):
         for wallet in self:
             if wallet.type == "foo":
                 wallet.ident = wallet.id
+        res._take_over_favorites()
         return res
 
     def write(self, vals):
         if "label" in vals:
             vals = dict(vals, label=self._normalize_label(vals["label"]))
-        return super().write(vals)
+        archived = self.browse()
+        if "active" in vals and not vals["active"]:
+            archived = self.filtered("active")
+        res = super().write(vals)
+        archived._hand_over_favorites()
+        return res
 
     def get_by_name(self, name: str):
         """Returns wallet object matching the name given"""
