@@ -405,6 +405,14 @@ class PartnerService(Component):
         )
 
         recipient["wallet_labels"] = recipients._get_public_labels(currency_uris)
+        # The wallets listed in ``monujo_backends``; older apps only know
+        # ``is_favorite``, which describes the requested wallet.
+        recipient["wallet_favorites"] = partner.lcc_backend_ids._get_favorite_idents(
+            currency_uris
+        )
+        recipient["is_favorite"] = bool(
+            recipients._get_favorite_idents(currency_uris)
+        )
 
         return recipient
 
@@ -465,27 +473,46 @@ class PartnerService(Component):
         [(["/<int:id>/favorite/set"], "PUT")],
     )
     def set_favorite(self, _id) -> bool:
-        """Set partner as favorite."""
+        """Set all the wallets of a partner as favorites.
+
+        Kept for apps that do not know favorites are set on wallets (see
+        ``/wallet/<wallet_ident>/favorite/set``).
+        """
         partner = self._get(_id)
         partner.write({"favorite_user_ids": [(4, self.env.uid)]})
+        partner.lcc_backend_ids._set_favorite(True)
         return True
 
     @restapi.method(
         [(["/<int:id>/favorite/unset"], "PUT")],
     )
     def unset_favorite(self, _id) -> bool:
-        """Unset partner as favorite."""
+        """Remove all the wallets of a partner from the favorites.
+
+        Kept for apps that do not know favorites are set on wallets (see
+        ``/wallet/<wallet_ident>/favorite/unset``).
+        """
         partner = self._get(_id)
         partner.write({"favorite_user_ids": [(3, self.env.uid)]})
+        partner.lcc_backend_ids._set_favorite(False)
         return True
 
     @restapi.method(
         [(["/<int:id>/favorite/toggle"], "PUT")],
     )
     def new_toggle_favorite(self, _id):
-        """Toggle partner as favorite/not favorite."""
+        """Toggle all the wallets of a partner as favorites/not favorites.
+
+        The partner counts as favorite when one of its wallets is, as in
+        the recipient rows.
+        """
         partner = self._get(_id)
-        if partner.is_favorite:
+        wallets = partner.lcc_backend_ids
+        if wallets:
+            is_favorite = bool(wallets._filter_favorites())
+        else:
+            is_favorite = partner.is_favorite
+        if is_favorite:
             return self.unset_favorite(_id)
         return self.set_favorite(_id)
 
@@ -622,29 +649,46 @@ class PartnerService(Component):
         every condition, restriction rules included: nothing is removed
         after the page is cut.
 
-        Favorites come first, then, only when a search ``value`` is given,
-        the other partners. As ``is_favorite`` cannot be stored, two
-        searches fake this order. ``partner_id`` and ``id`` end the order
-        so that pages are stable between requests, homonyms included.
+        A favorite is a wallet marked by the current user. Without a
+        search ``value``, only the favorite wallets are returned. With one,
+        the partners having a favorite among their matching wallets come
+        first, then the other partners; all the matching wallets of a
+        partner are returned, its favorites first. Two searches fake this
+        order. ``partner_id`` and ``id`` end the order so that pages are
+        stable between requests, homonyms included.
 
         Returns a ``res.wallet`` recordset, partners in page order.
         """
         rpb = self.env["res.wallet"].sudo()
         # Without a usable order, keep the model's default order as before.
         order = f"{order or rpb._order}, partner_id, id"
-        favorite = ("partner_id.favorite_user_ids", "in", self.env.uid)
-        not_favorite = ("partner_id.favorite_user_ids", "not in", self.env.uid)
+        favorite = ("favorite_user_ids", "in", self.env.uid)
         end = None if limit is None else offset + limit
 
-        wallets = rpb.search(expression.AND([[favorite], domain]), order=order)
-        partner_ids = list(dict.fromkeys(wallets.partner_id.ids))
-        if value and (end is None or len(partner_ids) < end):
-            others = rpb.search(expression.AND([[not_favorite], domain]), order=order)
-            wallets |= others
-            partner_ids.extend(dict.fromkeys(others.partner_id.ids))
+        favorites = rpb.search(expression.AND([[favorite], domain]), order=order)
+        partner_ids = list(dict.fromkeys(favorites.partner_id.ids))
+        wallets = favorites
+        if value:
+            others_domain = domain
+            if end is not None and len(partner_ids) >= end:
+                # The favorites fill the page: only their wallets are needed
+                others_domain = expression.AND(
+                    [[("partner_id", "in", partner_ids[offset:end])], domain]
+                )
+            others = rpb.search(others_domain, order=order) - favorites
+            wallets += others
+            partner_ids = list(dict.fromkeys(partner_ids + others.partner_id.ids))
 
-        page_partner_ids = set(partner_ids[offset:end])
-        recipients = wallets.filtered(lambda w: w.partner_id.id in page_partner_ids)
+        wallet_ids_by_partner = {}
+        for wallet in wallets:
+            wallet_ids_by_partner.setdefault(wallet.partner_id.id, []).append(wallet.id)
+        recipients = rpb.browse(
+            [
+                wallet_id
+                for partner_id in partner_ids[offset:end]
+                for wallet_id in wallet_ids_by_partner[partner_id]
+            ]
+        )
         _logger.debug(f"recipients: {recipients}")
         return recipients
 
@@ -719,6 +763,10 @@ class PartnerService(Component):
             row = profile[0]
             row["monujo_backends"] = listed._update_search_data(currency_uris)
             row["wallet_labels"] = listed._get_public_labels(currency_uris)
+            # Favorites are set on wallets. Older apps only know
+            # ``is_favorite``: the partner is one when a listed wallet is.
+            row["wallet_favorites"] = listed._get_favorite_idents(currency_uris)
+            row["is_favorite"] = bool(row["wallet_favorites"])
             rows.append(row)
         return {"count": len(rows), "rows": rows}
 
