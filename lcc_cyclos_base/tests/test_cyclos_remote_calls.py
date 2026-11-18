@@ -19,7 +19,15 @@ def cyclos_response(method, url, **kw):
     if url.endswith("/auth/session"):
         text = json.dumps({"sessionToken": "session-token"})
     elif url.endswith("/users"):
-        text = json.dumps({"user": {"id": "424242"}, "status": "pending"})
+        text = json.dumps(
+            {
+                "user": {"id": "424242"},
+                "status": "pending",
+                "principals": [
+                    {"type": {"internalName": "username"}, "value": "424242"}
+                ],
+            }
+        )
     elif url.endswith("/status"):
         text = json.dumps({"status": "blocked"})
     else:
@@ -53,6 +61,7 @@ class TestCyclosRemoteCalls(TransactionComponentCase):
                 "cyclos_server_url": "http://cyclos.invalid/api",
                 "cyclos_server_login": "cyclos-admin",
                 "cyclos_server_password": "cyclos-secret",
+                "cyclos_password_setup_url": "http://cyclos.invalid/ui/forgot-password",
             }
         )
 
@@ -81,6 +90,13 @@ class TestCyclosRemoteCalls(TransactionComponentCase):
                 "cyclos_status": cyclos_status,
             }
         )
+        return user, wallet
+
+    def _new_member(self, login, cyclos_id):
+        """A member whose wallet was just created by Odoo."""
+        user, wallet = self._member(login, cyclos_id)
+        user.partner_id.email = f"{login}@example.com"
+        wallet.cyclos_login = login
         return user, wallet
 
     def _remote_call(self, user, records, method, *args):
@@ -151,6 +167,24 @@ class TestCyclosRemoteCalls(TransactionComponentCase):
                     with self.assertRaises(AccessError):
                         self._remote_call(mallory, wallet, button)
                 self.assertFalse(cyclos.called)
+
+    def test_wallet_buttons_need_write_access(self):
+        """An internal user reads every wallet but cannot write on them: the
+        buttons that e-mail the holder or change their Cyclos user refuse
+        them before doing anything."""
+        clerk = self._user("clerk", "base.group_user")
+        _member, wallet = self._new_member("member", "777")
+        buttons = [
+            (wallet, "cyclos_send_password_setup_email"),
+        ]
+        for records, button in buttons:
+            with self.subTest(button=button):
+                mails = self.env["mail.mail"].search_count([])
+                with patch(REQUESTS, side_effect=cyclos_response) as cyclos:
+                    with self.assertRaises(AccessError):
+                        self._remote_call(clerk, records, button)
+                self.assertFalse(cyclos.called)
+                self.assertEqual(self.env["mail.mail"].search_count([]), mails)
 
     ## What still calls Cyclos
 

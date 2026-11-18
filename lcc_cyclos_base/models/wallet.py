@@ -3,7 +3,8 @@ import logging
 
 import requests
 
-from odoo import api, fields, models
+from odoo import _, api, fields, models
+from odoo.exceptions import UserError
 
 from odoo.addons.lcc_lokavaluto_app_connection import tools
 
@@ -23,6 +24,12 @@ class ResPartnerBackend(models.Model):
         groups="lcc_lokavaluto_app_connection.group_wallet_accounts_manager",
     )
     cyclos_id = fields.Char(string="Cyclos id", tracking=True)
+    cyclos_login = fields.Char(
+        string="Cyclos login",
+        help="Login of the Cyclos user of this wallet, as Cyclos returned "
+        "it at creation (Cyclos may generate it).",
+        tracking=True,
+    )
     cyclos_status = fields.Char(string="Cyclos Status", tracking=True)
 
     @api.model_create_multi
@@ -104,18 +111,19 @@ class ResPartnerBackend(models.Model):
                 else:
                     rec.status = ""
 
-    def _check_cyclos_status_change_access(self) -> None:
-        """Check the user may change the wallets' status.
+    def _check_cyclos_wallet_write_access(self) -> None:
+        """Check the user may write on the wallets.
 
-        The wallet form buttons call Cyclos as its administrator before
-        writing the new status on the wallet: the write access check of
-        that write would come too late, once Cyclos is already changed.
+        The wallet form buttons call Cyclos as its administrator, or
+        e-mail the holder, before writing on the wallet or without
+        writing on it: the write access check of a write would come too
+        late, once Cyclos is already changed or the e-mail sent.
         """
         self.check_access_rights("write")
         self.check_access_rule("write")
 
     def cyclos_validate_user(self) -> None:
-        self._check_cyclos_status_change_access()
+        self._check_cyclos_wallet_write_access()
         for record in self:
             if record.cyclos_status == "pending":
                 res = record.alt_currency_id._cyclos_rest_call(
@@ -133,7 +141,7 @@ class ResPartnerBackend(models.Model):
                     )
 
     def cyclos_activate_user(self) -> None:
-        self._check_cyclos_status_change_access()
+        self._check_cyclos_wallet_write_access()
         for record in self:
             if record.cyclos_status != "active":
                 data = {"status": "active", "comment": "Activated by Odoo"}
@@ -155,7 +163,7 @@ class ResPartnerBackend(models.Model):
                 )
 
     def cyclos_block_user(self) -> None:
-        self._check_cyclos_status_change_access()
+        self._check_cyclos_wallet_write_access()
         for record in self:
             if record.cyclos_status != "blocked":
                 data = {"status": "blocked", "comment": "Blocked by Odoo"}
@@ -177,7 +185,7 @@ class ResPartnerBackend(models.Model):
                 )
 
     def cyclos_disable_user(self) -> None:
-        self._check_cyclos_status_change_access()
+        self._check_cyclos_wallet_write_access()
         for record in self:
             if record.cyclos_status != "disabled":
                 data = {"status": "disabled", "comment": "Disabled by Odoo"}
@@ -197,6 +205,30 @@ class ResPartnerBackend(models.Model):
                         "cyclos_status": data_res.get("status", ""),
                     },
                 )
+
+    def cyclos_send_password_setup_email(self) -> None:
+        """E-mail the holder their login and where to set their password."""
+        self._check_cyclos_wallet_write_access()
+        template = self.env.ref("lcc_cyclos_base.mail_template_cyclos_password_setup")
+        for record in self:
+            missing = [
+                label
+                for label, value in (
+                    (_("Cyclos login"), record.cyclos_login),
+                    (_("holder e-mail"), record.partner_id.email),
+                    (
+                        _("Cyclos page to set a new member's password"),
+                        record.alt_currency_id.cyclos_password_setup_url,
+                    ),
+                )
+                if not value
+            ]
+            if missing:
+                raise UserError(
+                    _("Cannot send the password setup e-mail of %s: missing %s.")
+                    % (record.display_name, ", ".join(missing))
+                )
+            template.send_mail(record.id)
 
     def _force_cyclos_password(self, password) -> None:
         for record in self:
