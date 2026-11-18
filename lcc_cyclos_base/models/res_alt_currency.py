@@ -105,6 +105,19 @@ class AlternativeCurrency(models.Model):
         tracking=True,
     )
 
+    cyclos_group_rule_ids = fields.One2many(
+        "cyclos.group.rule",
+        "alt_currency_id",
+        string="Cyclos group rules",
+        help="Rules choosing the Cyclos group in which Odoo creates the user "
+        "of a new wallet: the first active rule, by priority, whose holder "
+        "domain matches the holder gives the group.",
+        ## Readable by the users who can read the rules: the currency stays
+        ## readable by all.
+        groups="lcc_lokavaluto_app_connection.group_wallet_accounts_manager,"
+        "base.group_system",
+    )
+
     cyclos_debit_wallet_partner = fields.Many2one(
         "res.partner",
         string="Cyclos Debit Wallet Partner",
@@ -126,6 +139,21 @@ class AlternativeCurrency(models.Model):
             self.get_cyclos_server_domain(),
         )
         return res
+
+    def cyclos_group_rule_for_partner(self, partner):
+        """Return the Cyclos group rule giving the group of ``partner``'s new
+        Cyclos user, or an empty recordset if no rule matches."""
+        self.ensure_one()
+        partner.ensure_one()
+        rules = (
+            self.env["cyclos.group.rule"]
+            .sudo()
+            .search([("alt_currency_id", "=", self.id)], order="sequence, id")
+        )
+        return next(
+            (rule for rule in rules if rule._matching_partners(partner)),
+            rules.browse(),
+        )
 
     def get_cyclos_server_domain(self):
         self.ensure_one()

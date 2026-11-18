@@ -72,6 +72,9 @@ class TestCyclosRestCall(TransactionCase):
                 "cyclos_server_login": "611424",
                 "cyclos_server_password": "secret",
                 "cyclos_web_url": CYCLOS_WEB_URL,
+                "cyclos_group_rule_ids": [
+                    (0, 0, {"name": "Everyone", "cyclos_group": "members"})
+                ],
                 **values,
             }
         )

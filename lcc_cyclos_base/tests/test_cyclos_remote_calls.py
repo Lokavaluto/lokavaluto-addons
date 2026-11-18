@@ -62,6 +62,9 @@ class TestCyclosRemoteCalls(TransactionComponentCase):
                 "cyclos_server_login": "cyclos-admin",
                 "cyclos_server_password": "cyclos-secret",
                 "cyclos_web_url": "http://cyclos.invalid",
+                "cyclos_group_rule_ids": [
+                    Command.create({"name": "Members", "cyclos_group": "members"})
+                ],
             }
         )
 
