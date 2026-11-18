@@ -19,7 +19,15 @@ def cyclos_response(method, url, **kw):
     if url.endswith("/auth/session"):
         text = json.dumps({"sessionToken": "session-token"})
     elif url.endswith("/users"):
-        text = json.dumps({"user": {"id": "424242"}, "status": "pending"})
+        text = json.dumps(
+            {
+                "user": {"id": "424242"},
+                "status": "pending",
+                "principals": [
+                    {"type": {"internalName": "username"}, "value": "424242"}
+                ],
+            }
+        )
     elif url.endswith("/status"):
         text = json.dumps({"status": "blocked"})
     else:
@@ -53,6 +61,7 @@ class TestCyclosRemoteCalls(TransactionComponentCase):
                 "cyclos_server_url": "http://cyclos.invalid/api",
                 "cyclos_server_login": "cyclos-admin",
                 "cyclos_server_password": "cyclos-secret",
+                "cyclos_web_url": "http://cyclos.invalid",
             }
         )
 
@@ -80,6 +89,17 @@ class TestCyclosRemoteCalls(TransactionComponentCase):
                 "cyclos_id": cyclos_id,
                 "cyclos_status": cyclos_status,
             }
+        )
+        return user, wallet
+
+    def _new_member(self, login, cyclos_id):
+        """A member whose wallet was just created by Odoo: they have not
+        chosen their Cyclos password yet."""
+        user, wallet = self._member(login, cyclos_id)
+        user.partner_id.email = f"{login}@example.com"
+        wallet.cyclos_login = login
+        wallet.sudo().write(
+            {"cyclos_initial_password": "Temporary1", "cyclos_password_pending": True}
         )
         return user, wallet
 
@@ -128,6 +148,22 @@ class TestCyclosRemoteCalls(TransactionComponentCase):
                     )
                 self.assertFalse(cyclos.called)
 
+    def test_portal_cannot_open_a_cyclos_session_of_a_new_member(self):
+        """Only the link e-mailed to the holder sends to the Cyclos session
+        opened with their temporary password."""
+        mallory, _own_wallet = self._member("mallory", "666")
+        _victim, victim_wallet = self._new_member("victim", "777")
+        with patch(REQUESTS, side_effect=cyclos_response) as cyclos:
+            self._assert_refused(
+                partial(
+                    self._remote_call,
+                    mallory,
+                    victim_wallet,
+                    "cyclos_password_setup_redirect",
+                )
+            )
+        self.assertFalse(cyclos.called)
+
     def test_cyclos_user_creation_is_not_remote(self):
         """Only the wallet creation wizard creates Cyclos users."""
         self._assert_refused(
@@ -152,6 +188,24 @@ class TestCyclosRemoteCalls(TransactionComponentCase):
                         self._remote_call(mallory, wallet, button)
                 self.assertFalse(cyclos.called)
 
+    def test_wallet_buttons_need_write_access(self):
+        """An internal user reads every wallet but cannot write on them: the
+        buttons that e-mail the holder or change their Cyclos user refuse
+        them before doing anything."""
+        clerk = self._user("clerk", "base.group_user")
+        _member, wallet = self._new_member("member", "777")
+        buttons = [
+            (wallet, "cyclos_send_password_setup_email"),
+        ]
+        for records, button in buttons:
+            with self.subTest(button=button):
+                mails = self.env["mail.mail"].search_count([])
+                with patch(REQUESTS, side_effect=cyclos_response) as cyclos:
+                    with self.assertRaises(AccessError):
+                        self._remote_call(clerk, records, button)
+                self.assertFalse(cyclos.called)
+                self.assertEqual(self.env["mail.mail"].search_count([]), mails)
+
     ## What still calls Cyclos
 
     def test_wallet_manager_uses_wallet_form_buttons(self):
@@ -175,7 +229,9 @@ class TestCyclosRemoteCalls(TransactionComponentCase):
             "base.group_user",
             "lcc_lokavaluto_app_connection.group_wallet_accounts_manager",
         )
-        partner = self.env["res.partner"].create({"name": "New Member"})
+        partner = self.env["res.partner"].create(
+            {"name": "New Member", "email": "new.member@example.com"}
+        )
         wizard = (
             self.env["create.cyclos.wallet"]
             .with_user(manager)

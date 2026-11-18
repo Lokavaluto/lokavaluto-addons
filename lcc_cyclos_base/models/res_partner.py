@@ -1,10 +1,60 @@
 import json
 import logging
+import secrets
+import string
 
 import requests
-from odoo import models
+from odoo import _, models
+from odoo.exceptions import UserError
 
 _logger = logging.getLogger(__name__)
+
+## Length of the temporary password given to a new Cyclos user: the
+## maximum length of the login password type of the Cyclos instances
+## Odoo connects to.
+TEMPORARY_PASSWORD_LENGTH = 32
+TEMPORARY_PASSWORD_ALPHABET = string.ascii_letters + string.digits
+
+## Internal name of the Cyclos principal type a member logs in with.
+CYCLOS_LOGIN_PRINCIPAL_TYPE = "username"
+
+
+def temporary_password():
+    """Return a random password for a new Cyclos user, until they choose theirs.
+
+    It contains at least one lowercase letter, one uppercase letter and
+    one digit, so that Cyclos password policies requiring them accept it.
+    """
+    while True:
+        password = "".join(
+            secrets.choice(TEMPORARY_PASSWORD_ALPHABET)
+            for _i in range(TEMPORARY_PASSWORD_LENGTH)
+        )
+        if (
+            any(c.islower() for c in password)
+            and any(c.isupper() for c in password)
+            and any(c.isdigit() for c in password)
+        ):
+            return password
+
+
+def cyclos_login(registration_result):
+    """Return the login of the user Cyclos created, from its answer."""
+    logins = [
+        principal["value"]
+        for principal in registration_result.get("principals", [])
+        if principal["type"]["internalName"] == CYCLOS_LOGIN_PRINCIPAL_TYPE
+    ]
+    if len(logins) != 1:
+        raise UserError(
+            _(
+                "Cyclos created the user %s but did not return its login: "
+                "Odoo cannot tell the new member how to log in. Check this "
+                "user in Cyclos before creating the wallet again."
+            )
+            % registration_result["user"]["id"]
+        )
+    return logins[0]
 
 
 class ResPartner(models.Model):
@@ -13,23 +63,53 @@ class ResPartner(models.Model):
     _inherit = "res.partner"
 
     def _cyclos_add_user(self, alt_currency_id) -> None:
+        """Create the Cyclos user and wallet of each partner.
+
+        Cyclos sends no e-mail. Odoo gives the user a random password
+        that Cyclos marks as to be changed, keeps it on the wallet, and
+        e-mails the member a link: the link opens a Cyclos session with
+        that password, where Cyclos makes the member choose their own.
+        Odoo forgets the temporary password once Cyclos reports the change.
+        The member's e-mail is therefore required.
+        """
+        if not alt_currency_id.cyclos_web_url:
+            raise UserError(
+                _(
+                    "%s has no Cyclos web address: set it on the currency "
+                    "before creating Cyclos wallets."
+                )
+                % alt_currency_id.display_name
+            )
         for record in self:
+            if not record.email:
+                raise UserError(
+                    _(
+                        "%s has no e-mail address: Odoo needs it to send "
+                        "the new member their login details."
+                    )
+                    % record.display_name
+                )
             backend_obj = self.env["res.partner.backend"]
             group = (
                 "particuliers" if record.company_type == "person" else "professionnels"
             )
+            password = temporary_password()
             data = {
                 "username": record.id,
                 "name": record.name,
                 "email": record.email,
                 "group": group,
+                ## Cyclos needs a value for each password type set at
+                ## registration before it accepts to skip its activation
+                ## e-mail. Marked as to be changed, it lets a session
+                ## opened with it change it without asking for it again.
                 "passwords": [
                     {
-                        "type": "login",
-                        "value": "Odoo1234",
+                        "type": alt_currency_id.cyclos_password_type,
+                        "value": password,
                         "checkConfirmation": True,
-                        "confirmationValue": "Odoo1234",
-                        "forceChange": False,
+                        "confirmationValue": password,
+                        "forceChange": True,
                     },
                 ],
                 "skipActivationEmail": True,
@@ -77,19 +157,27 @@ class ResPartner(models.Model):
             data = json.loads(res.text)
             if data:
                 _logger.debug(f"data: {data}")
-                backend_obj.create(
+                wallet = backend_obj.create(
                     {
                         "partner_id": record.id,
                         "alt_currency_id": alt_currency_id.id,
                         "cyclos_id": data.get("user")["id"]
                         if data.get("user", False)
                         else "",
+                        "cyclos_login": cyclos_login(data),
                         "cyclos_status": data.get("status", ""),
                         "name": "cyclos:{}".format(data.get("user")["id"]),
                         "type": "cyclos",
                         "cyclos_create_response": res.text,
                     },
                 )
+                wallet.sudo().write(
+                    {
+                        "cyclos_initial_password": password,
+                        "cyclos_password_pending": True,
+                    }
+                )
+                wallet.cyclos_send_password_setup_email()
 
     def show_app_access_buttons(self):
         # For Cyclos, we display the app access buttons on portal

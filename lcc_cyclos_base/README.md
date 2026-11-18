@@ -40,10 +40,53 @@ match the Lokavaluto Cyclos configuration):
 - ``Cyclos reconversion account type``: system account type receiving
   the reconversion payments (default ``debit``; ``GET
   /api/system/accounts`` lists the system account types).
-- ``Cyclos password type of wallets``: password type set when Odoo
-  forces the password of a wallet user (default
+- ``Cyclos password type of wallets``: password type that Odoo gives a
+  temporary value when it creates a wallet user, and that it sets when
+  it forces the password of a wallet user (default
   ``-4307382460900696903``; the internal name, e.g. ``login``, also
   works).
+
+### Creating Cyclos wallets from Odoo
+
+Cyclos sends no e-mail when Odoo creates a wallet user, and the member
+never receives a password by e-mail:
+
+1. Odoo creates the Cyclos user with a random password of 32 letters
+   and digits, marked as to be changed, and asks Cyclos to skip its
+   activation e-mail. Odoo keeps that temporary password on the wallet,
+   readable by administrators only, and stores the login Cyclos returns
+   (Cyclos may generate it) as ``Cyclos login``.
+2. Odoo e-mails the member (template "Cyclos wallet: set your password")
+   their login and a link to Odoo (``/cyclos/set-password/<token>``).
+3. When the member follows the link, Odoo opens a session of the member
+   in Cyclos with the temporary password, on the channel of the Cyclos
+   web interface (``main``), and redirects the member to that interface
+   (``Cyclos web address`` of the currency) with this session. Cyclos
+   asks the member for their new password only: no code, no old
+   password. The password the member chooses never passes through Odoo.
+4. Odoo forgets the temporary password only once Cyclos reports the
+   member's password as ``active``: when the link is followed again, and
+   every hour (scheduled action "Wallet: forget Cyclos temporary
+   passwords replaced by holders"). Until then the link keeps working;
+   afterwards, it leads to the Cyclos login page.
+
+The ``Send password setup e-mail`` button of the wallet sends a new link,
+which replaces the previous one, as long as the member has not chosen
+their password. Odoo refuses to create a wallet while the currency has
+no ``Cyclos web address``, or for a partner without an e-mail address.
+
+The Cyclos instance must:
+
+- give the channel of its web interface (``main``, "Main web" /
+  "Site web principal") an access password: the login password type.
+  Odoo opens the member's session on that channel;
+- give the registration groups an initial status that lets their users
+  log in (``active``);
+- accept the temporary password: the password type must allow at least
+  32 characters.
+
+Odoo needs no Cyclos e-mail, so the Cyclos server's ability to send
+e-mails does not matter for this.
 
 ### OAuth Configuration
 
