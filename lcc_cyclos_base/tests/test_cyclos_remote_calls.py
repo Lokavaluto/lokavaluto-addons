@@ -61,7 +61,7 @@ class TestCyclosRemoteCalls(TransactionComponentCase):
                 "cyclos_server_url": "http://cyclos.invalid/api",
                 "cyclos_server_login": "cyclos-admin",
                 "cyclos_server_password": "cyclos-secret",
-                "cyclos_password_setup_url": "http://cyclos.invalid/ui/forgot-password",
+                "cyclos_web_url": "http://cyclos.invalid",
             }
         )
 
@@ -93,10 +93,14 @@ class TestCyclosRemoteCalls(TransactionComponentCase):
         return user, wallet
 
     def _new_member(self, login, cyclos_id):
-        """A member whose wallet was just created by Odoo."""
+        """A member whose wallet was just created by Odoo: they have not
+        chosen their Cyclos password yet."""
         user, wallet = self._member(login, cyclos_id)
         user.partner_id.email = f"{login}@example.com"
         wallet.cyclos_login = login
+        wallet.sudo().write(
+            {"cyclos_initial_password": "Temporary1", "cyclos_password_pending": True}
+        )
         return user, wallet
 
     def _remote_call(self, user, records, method, *args):
@@ -143,6 +147,22 @@ class TestCyclosRemoteCalls(TransactionComponentCase):
                         partial(self._remote_call, mallory, records, method, *args)
                     )
                 self.assertFalse(cyclos.called)
+
+    def test_portal_cannot_open_a_cyclos_session_of_a_new_member(self):
+        """Only the link e-mailed to the holder sends to the Cyclos session
+        opened with their temporary password."""
+        mallory, _own_wallet = self._member("mallory", "666")
+        _victim, victim_wallet = self._new_member("victim", "777")
+        with patch(REQUESTS, side_effect=cyclos_response) as cyclos:
+            self._assert_refused(
+                partial(
+                    self._remote_call,
+                    mallory,
+                    victim_wallet,
+                    "cyclos_password_setup_redirect",
+                )
+            )
+        self.assertFalse(cyclos.called)
 
     def test_cyclos_user_creation_is_not_remote(self):
         """Only the wallet creation wizard creates Cyclos users."""
