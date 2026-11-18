@@ -191,14 +191,16 @@ class TestCyclosRemoteCalls(TransactionComponentCase):
                         self._remote_call(mallory, wallet, button)
                 self.assertFalse(cyclos.called)
 
-    def test_wallet_buttons_need_write_access(self):
-        """An internal user reads every wallet but cannot write on them: the
-        buttons that e-mail the holder or change their Cyclos user refuse
-        them before doing anything."""
+    def test_form_buttons_need_write_access(self):
+        """An internal user reads every wallet and currency but cannot write
+        on them: the form buttons that e-mail the holder or change Cyclos
+        users refuse them before doing anything."""
         clerk = self._user("clerk", "base.group_user")
         _member, wallet = self._new_member("member", "777")
         buttons = [
             (wallet, "cyclos_send_password_setup_email"),
+            (wallet, "cyclos_sync_user_fields"),
+            (self.currency, "cyclos_sync_all_user_fields"),
         ]
         for records, button in buttons:
             with self.subTest(button=button):
