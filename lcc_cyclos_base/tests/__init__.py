@@ -8,3 +8,4 @@ from . import test_cyclos_wallet_archive
 from . import test_cyclos_create_response_access
 from . import test_res_alt_currency
 from . import test_cyclos_group_rule
+from . import test_cyclos_user_fields

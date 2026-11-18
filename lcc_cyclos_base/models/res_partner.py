@@ -146,6 +146,20 @@ class ResPartner(models.Model):
                     },
                 ],
             }
+            ## Fields computed from the mapping of the currency, on the
+            ## wallet about to be created.
+            data = alt_currency_id._cyclos_user_payload(
+                alt_currency_id._cyclos_user_values(
+                    backend_obj.new(
+                        {
+                            "partner_id": record.id,
+                            "alt_currency_id": alt_currency_id.id,
+                            "type": "cyclos",
+                        }
+                    )
+                ),
+                data,
+            )
             try:
                 res = alt_currency_id._cyclos_rest_call(
                     "POST",
