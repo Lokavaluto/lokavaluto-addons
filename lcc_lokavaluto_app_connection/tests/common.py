@@ -66,12 +66,35 @@ class WalletContactTestMixin:
             service = work.component(usage=self.wallet_type)
             return service.contact(self.contact_params_class(addresses=addresses))
 
-    def _assert_owner(self, result, owner):
+    def _assert_owner(
+        self, result, owner, wallet_label="", wallet_has_siblings=False
+    ):
         self.assertTrue(owner.partner_id.public_name)
         self.assertEqual(result[self.address], {
             "partner_id": owner.partner_id.id,
             "public_name": owner.partner_id.public_name,
+            "wallet_label": wallet_label,
+            "wallet_has_siblings": wallet_has_siblings,
         })
+
+    def test_owner_with_several_wallets_is_told(self):
+        """The app names a wallet only when its owner has several."""
+        self._make_wallet(self.owner).status = "active"
+        self._assert_owner(self._contact([self.address]), self.owner)
+
+        self._make_wallet(self.owner, address="second-address").status = "active"
+        self._assert_owner(
+            self._contact([self.address]), self.owner, wallet_has_siblings=True
+        )
+
+    def test_wallet_name_of_active_and_archived_wallets(self):
+        """The public wallet name tells apart the wallets of one owner."""
+        wallet = self._make_wallet(self.owner)
+        wallet.label = "Shop"
+        self._assert_owner(self._contact([self.address]), self.owner, "Shop")
+
+        wallet.active = False
+        self._assert_owner(self._contact([self.address]), self.owner, "Shop")
 
     def test_active_wallet_name(self):
         self._make_wallet(self.owner)
