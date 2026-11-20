@@ -118,6 +118,10 @@ class PaymentService(Component):
         payment_requests = PaymentRequest.sudo().search(
             domain, order="create_date desc"
         )
+        # The app names a wallet only when its owner has several
+        with_siblings = (
+            payment_requests.sender_wallet_id | payment_requests.receiver_wallet_id
+        )._filter_with_siblings()
         return [
             {
                 "id": pr.id,
@@ -125,15 +129,21 @@ class PaymentService(Component):
                     [pr.creator_wallet_id.uri]
                 )[0],
                 "creator_name": pr.creator_wallet_id.partner_id.name,
+                "creator_wallet_label": pr.creator_wallet_id.label or "",
                 "sender_wallet_uri": transform_wallet_uris_in_wallet_backend_keys(
                     [pr.sender_wallet_id.uri]
                 )[0],
                 "sender_name": pr.sender_wallet_id.partner_id.name,
+                # Public wallet names: a person can have several wallets
+                "sender_wallet_label": pr.sender_wallet_id.label or "",
+                "sender_wallet_has_siblings": pr.sender_wallet_id in with_siblings,
                 "sender_partner_id": pr.sender_wallet_id.partner_id.id,
                 "receiver_wallet_uri": transform_wallet_uris_in_wallet_backend_keys(
                     [pr.receiver_wallet_id.uri]
                 )[0],
                 "receiver_name": pr.receiver_wallet_id.partner_id.name,
+                "receiver_wallet_label": pr.receiver_wallet_id.label or "",
+                "receiver_wallet_has_siblings": pr.receiver_wallet_id in with_siblings,
                 "receiver_partner_id": pr.receiver_wallet_id.partner_id.id,
                 "amount": pr.amount,
                 "message": pr.message,

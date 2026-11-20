@@ -75,6 +75,7 @@ class TestPaymentRequestRecurrentContractServices(TransactionComponentCase):
                 "alt_currency_id": currency.id,
                 "partner_id": partner.id,
                 "ident": ident,
+                "status": "active",
             }
         )
 
@@ -502,6 +503,7 @@ class TestPaymentRequestRecurrentContractServices(TransactionComponentCase):
         user = self._create_res_user(partner=partner, company=company)
         wallet_1 = self._create_res_partner_backend(partner, currency, ident="12345")
         wallet_2 = self._create_res_partner_backend(partner, currency, ident="67890")
+        wallet_1.label = "Shop"
 
         start_date = date.today()
         end_date = date.today() + timedelta(days=365)
@@ -541,6 +543,13 @@ class TestPaymentRequestRecurrentContractServices(TransactionComponentCase):
             self.assertEqual(result["creator_name"], partner.name)
             self.assertEqual(result["sender_name"], partner.name)
             self.assertEqual(result["receiver_name"], partner.name)
+            # Public wallet names, empty for an unnamed wallet
+            self.assertEqual(result["creator_wallet_label"], "Shop")
+            self.assertEqual(result["sender_wallet_label"], "")
+            self.assertEqual(result["receiver_wallet_label"], "Shop")
+            # The owner has two wallets: the app names them
+            self.assertTrue(result["sender_wallet_has_siblings"])
+            self.assertTrue(result["receiver_wallet_has_siblings"])
             self.assertIn("creator_wallet_uri", result)
             self.assertIn("sender_wallet_uri", result)
             self.assertIn("receiver_wallet_uri", result)

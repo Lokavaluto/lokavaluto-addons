@@ -430,6 +430,32 @@ class TestWalletLabel(TransactionCase):
         self.assertFalse(self.wallet.label)
         self.assertFalse(self._sibling().label)
 
+    ## Owners with several wallets
+
+    def test_wallets_of_an_owner_with_several_are_told_apart(self):
+        self.wallet.status = "active"
+        self.assertFalse(self.wallet._filter_with_siblings())
+
+        sibling = self._sibling("Shop")
+        sibling.status = "active"
+        bob = self.env["res.partner"].create({"name": "Bob"})
+        single = self._sibling(partner=bob)
+        single.status = "active"
+
+        wallets = self.wallet | sibling | single
+        self.assertEqual(wallets._filter_with_siblings(), self.wallet | sibling)
+
+    def test_only_active_wallets_of_the_same_currency_count_as_siblings(self):
+        self.wallet.status = "active"
+        other_currency = self.env["res.alt.currency"].create(
+            {"name": "Other", "ident": "othercurrency", "engine": "foo"}
+        )
+        self._sibling(currency=other_currency).status = "active"
+        self._sibling().status = "to_confirm"
+        self._sibling(active=False).status = "active"
+
+        self.assertFalse(self.wallet._filter_with_siblings())
+
     ## Favorite marks follow the person when a wallet is replaced
 
     def _fans(self, count=2):

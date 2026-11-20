@@ -131,6 +131,33 @@ class ResWallet(models.Model):
                 ] = wallet.label
         return labels
 
+    def _filter_with_siblings(self):
+        """Return those of these wallets whose owner has several wallets.
+
+        Only the active wallets of the same currency count, those the
+        recipient search lists. An app names the wallet of such an owner
+        under the owner's name, and shows the owner alone otherwise.
+        """
+        wallets = self.sudo()
+        groups = wallets.read_group(
+            [
+                ("partner_id", "in", wallets.partner_id.ids),
+                ("alt_currency_id", "in", wallets.alt_currency_id.ids),
+                ("status", "=", "active"),
+            ],
+            ["partner_id", "alt_currency_id"],
+            ["partner_id", "alt_currency_id"],
+            lazy=False,
+        )
+        several = {
+            (group["partner_id"][0], group["alt_currency_id"][0])
+            for group in groups
+            if group["__count"] > 1
+        }
+        return wallets.filtered(
+            lambda w: (w.partner_id.id, w.alt_currency_id.id) in several
+        )
+
     def _filter_favorites(self):
         """Return those of these wallets that are favorites of the current user."""
         return self.sudo().search(
@@ -344,16 +371,29 @@ class ResWallet(models.Model):
             order="id desc",
         )
         contacts = {}
-        for wallet in wallets:
-            partner = wallet.partner_id
-            contacts.setdefault(
-                wallet[identifier_field],
-                {
-                    "partner_id": partner.id,
-                    "public_name": partner.public_name,
-                },
-            )
+        for wallet, info in wallets._get_contact_info().items():
+            contacts.setdefault(wallet[identifier_field], info)
         return contacts
+
+    def _get_contact_info(self):
+        """Return what the app shows about these wallets, by wallet, when
+        they are the counterpart of a transaction.
+
+        The wallet name tells apart the wallets of an owner who has
+        several, which ``wallet_has_siblings`` tells: the app shows the
+        owner alone otherwise. The name is public, like in the recipient
+        search, and empty for a wallet without name.
+        """
+        with_siblings = self._filter_with_siblings()
+        return {
+            wallet: {
+                "partner_id": wallet.partner_id.id,
+                "public_name": wallet.partner_id.public_name,
+                "wallet_label": wallet.label or "",
+                "wallet_has_siblings": wallet in with_siblings,
+            }
+            for wallet in self
+        }
 
     @api.model
     def get_by_uri(self, wallet_uri):

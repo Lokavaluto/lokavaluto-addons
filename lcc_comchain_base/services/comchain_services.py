@@ -38,14 +38,13 @@ class ComchainService(Component):
         partner_ids = partner.search(
             [("lcc_backend_ids.comchain_id", "in", params.addresses)]
         )
-        res = {}
+        wallets = self.env["res.wallet"]
         for partner in partner_ids:
-            wallets = partner.get_wallets_by_currency_type("comchain")
-            for wallet in wallets:
-                res[wallet.comchain_id] = {
-                    "partner_id": partner.id,
-                    "public_name": partner.public_name,
-                }
+            wallets |= partner.get_wallets_by_currency_type("comchain")
+        res = {
+            wallet.comchain_id: info
+            for wallet, info in wallets._get_contact_info().items()
+        }
         # Historical transactions still need names after a wallet is archived.
         # Resolve only missing addresses so the active owner always wins.
         missing = set(params.addresses) - res.keys()
