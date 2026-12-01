@@ -1,7 +1,8 @@
 import ast
 import datetime
+import json
 
-from odoo import _, fields, models
+from odoo import _, api, fields, models
 from odoo.exceptions import UserError
 from odoo.tools.safe_eval import safe_eval
 
@@ -109,6 +110,61 @@ def to_cyclos_text(value):
     raise ValueError("Cyclos cannot receive a value of type %s" % type(value).__name__)
 
 
+def dump_cyclos_values(values):
+    """Return the computed Cyclos user fields ``values`` as stored on the
+    wallet: equal values always give the same text."""
+    return json.dumps(values, sort_keys=True)
+
+
+def leaf_paths(paths):
+    """Return ``paths`` without those leading to a longer one, which implies
+    them."""
+    return {
+        path
+        for path in paths
+        if not any(other.startswith(path + ".") for other in paths)
+    }
+
+
+def watched_path(registry, model_name, path, check_leaf=True):
+    """Return the dependency through which Odoo watches ``path``, read from
+    a record of ``model_name``, or raise ``ValueError`` saying why Odoo
+    cannot watch it.
+
+    Odoo finds the records to recompute by searching on each field leading
+    to the last one, so those must be searchable; the last one must change
+    in Odoo's eyes, which a field computed without dependencies never does
+    (``check_leaf``: its dependencies are only known once the registry is
+    set up). The ``id`` of a record never changes: its relation does.
+    """
+    names = []
+    previous = None
+    for name in path.split("."):
+        if name == "id":
+            break
+        field = registry[model_name]._fields.get(name)
+        if field is None:
+            raise ValueError("%r is not a field of %s" % (name, model_name))
+        if previous is not None and not previous._description_searchable:
+            raise ValueError(
+                "%s cannot be searched, so Odoo cannot tell which wallets "
+                "read %s" % (previous, field)
+            )
+        names.append(name)
+        previous = field
+        model_name = field.comodel_name
+    if previous is None:
+        return None
+    if (
+        check_leaf
+        and previous.compute
+        and not previous.store
+        and not registry.field_depends.get(previous)
+    ):
+        raise ValueError("%s is computed without dependencies" % previous)
+    return ".".join(names)
+
+
 class CyclosUserField(models.Model):
     """A field of the Cyclos users of a currency, and how Odoo computes it."""
 
@@ -141,6 +197,24 @@ class CyclosUserField(models.Model):
             "A Cyclos field can be mapped only once per currency.",
         ),
     ]
+
+    @api.model_create_multi
+    def create(self, vals_list):
+        lines = super().create(vals_list)
+        lines.currency_id._cyclos_mapping_changed()
+        return lines
+
+    def write(self, vals):
+        currencies = self.currency_id
+        res = super().write(vals)
+        (currencies | self.currency_id)._cyclos_mapping_changed()
+        return res
+
+    def unlink(self):
+        currencies = self.currency_id
+        res = super().unlink()
+        currencies._cyclos_mapping_changed()
+        return res
 
     def _cyclos_text(self, wallet, paths):
         """Return the text of this Cyclos field for ``wallet``."""

@@ -79,8 +79,9 @@ same groups.
 The ``Cyclos user fields`` tab of the currency lists fields of the Cyclos
 users that Odoo computes from their wallet (``res.partner.backend``):
 each line gives a Cyclos field and a value. Odoo sends them when it
-creates the Cyclos user, and when the ``Synchronize to Cyclos`` button of
-a wallet, or ``Synchronize all Cyclos users`` of the currency, is used.
+creates the Cyclos user, then each time they change, and when the
+``Synchronize to Cyclos`` button of a wallet, or ``Synchronize all Cyclos
+users`` of the currency, is used.
 
 - **Cyclos field**: ``name``, ``username``, ``email`` (fields of the
   Cyclos user itself), or the internal name of a custom field
@@ -107,6 +108,39 @@ custom field cannot be emptied, and a choice field expects the internal
 name of one of its values. Addresses, phones and images cannot be set
 this way. When synchronizing all users, a refused user gets the error in
 its wallet history and the others are still updated.
+
+Odoo keeps the computed fields on the wallet, and follows the fields
+the computation reads: ``Watched fields`` of the tab lists them, as paths
+from the wallet (``partner_id.city``). When one of them changes, in any
+way (form, import, computation), Odoo computes the fields of the wallets
+reading it again, and those whose result changed are sent to Cyclos by
+the scheduled action "Wallet: send the Cyclos user fields that changed".
+Saving the change does not wait for Cyclos: Odoo wakes the action up
+when the change is saved (it needs cron workers, ``--max-cron-threads``
+above 0), and the action also runs every hour. So:
+
+- changing the lines of the tab changes every Cyclos user of the
+  currency whose computed fields change, within minutes;
+- a mapping that fails for a wallet does not prevent saving what it
+  reads: the error is shown on the wallet, which is not sent;
+- values that Cyclos (or the check of editable fields) refuses are
+  recorded on the wallet, with its error in its history, and are not
+  sent again until they change or ``Synchronize to Cyclos`` is used;
+  values not sent because Cyclos could not be reached are sent by a
+  later run;
+- Odoo only follows the branch an expression took: in ``a if b else c``,
+  the fields of ``c`` are followed for the wallets where ``b`` is false.
+  When a wallet starts reading a field that was not followed yet, Odoo
+  rebuilds its registry so as to follow it, as when the lines change
+  (each Odoo process reloads it at its next request); a change saved
+  through another process in the meantime is caught when a field of the
+  wallet changes again.
+- Odoo refuses lines reading a field whose changes it cannot follow: one
+  reached through a field that cannot be searched (``partner_id.self``),
+  or one computed without dependencies.
+
+Updating the module to version 16.0.1.6.0 records the current computed
+fields of existing wallets as sent: the update itself sends nothing.
 
 ### Creating Cyclos wallets from Odoo
 

@@ -37,8 +37,8 @@
                 <page name="cyclos_user_fields" string="Cyclos user fields">
                   <p class="text-muted">
                     Fields of the Cyclos users of this currency, computed by Odoo
-                    from their wallet: sent when the Cyclos user is created, and
-                    by the synchronization. <b>Cyclos field</b>: <code>name</code>,
+                    from their wallet: sent when the Cyclos user is created, then
+                    each time they change. <b>Cyclos field</b>: <code>name</code>,
                     <code>username</code>, <code>email</code> or the internal name
                     of a custom field. <b>Value</b>: the name of a field of the
                     wallet (<code>cyclos_login</code>), or a Python expression where
@@ -49,6 +49,11 @@
                     read. An empty value empties the Cyclos field; a Cyclos field
                     not listed here is left as it is.
                   </p>
+                  <p class="alert alert-warning" role="alert">
+                    Changing these lines changes the fields of every Cyclos user
+                    of this currency whose computed values change: Odoo sends them
+                    within minutes.
+                  </p>
                   <field name="cyclos_user_field_ids" nolabel="1">
                     <tree editable="bottom">
                       <field name="sequence" widget="handle" />
@@ -56,6 +61,9 @@
                       <field name="value" />
                     </tree>
                   </field>
+                  <group>
+                    <field name="cyclos_user_paths" />
+                  </group>
                   <button name="cyclos_sync_all_user_fields" type="object"
                       string="Synchronize all Cyclos users" class="btn-secondary"
                       confirm="Send the computed fields of every Cyclos user of this currency to Cyclos?"

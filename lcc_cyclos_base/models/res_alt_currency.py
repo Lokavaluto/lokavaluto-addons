@@ -11,7 +11,7 @@ from werkzeug.exceptions import NotFound
 from odoo import _, fields, models
 from odoo.exceptions import UserError
 
-from .cyclos_user_field import CYCLOS_BASIC_USER_FIELDS
+from .cyclos_user_field import CYCLOS_BASIC_USER_FIELDS, leaf_paths, watched_path
 
 _logger = logging.getLogger(__name__)
 
@@ -130,6 +130,15 @@ class AlternativeCurrency(models.Model):
         ## Readable by the users who can read the fields: the currency
         ## stays readable by all.
         groups="base.group_user",
+    )
+    cyclos_user_paths = fields.Text(
+        string="Watched fields",
+        readonly=True,
+        copy=False,
+        help="Fields read, from the wallet, to compute the Cyclos user fields "
+        "of the wallets of this currency, one per line: when one of them "
+        "changes, Odoo computes the fields again and sends those that "
+        "changed.",
     )
 
     cyclos_debit_wallet_partner = fields.Many2one(
@@ -254,23 +263,62 @@ class AlternativeCurrency(models.Model):
     def _cyclos_user_values_and_paths(self, wallet):
         """Return the Cyclos user fields computed for ``wallet``, and the
         paths, from the wallet, of the fields read to compute them."""
-        self.ensure_one()
         paths = set()
-        values = {
+        values = self._cyclos_user_values(wallet, paths)
+        return values, leaf_paths(paths)
+
+    def _cyclos_user_values(self, wallet, paths=None):
+        """Return the Cyclos user fields computed for ``wallet``; the paths
+        of the fields read are added to ``paths``, also when the
+        computation fails."""
+        self.ensure_one()
+        if paths is None:
+            paths = set()
+        return {
             line.name: line._cyclos_text(wallet, paths)
             for line in self.cyclos_user_field_ids
         }
-        ## A path leading to a longer one is implied by it.
-        paths = {
-            path
-            for path in paths
-            if not any(other.startswith(path + ".") for other in paths)
-        }
-        return values, paths
 
-    def _cyclos_user_values(self, wallet):
-        """Return the Cyclos user fields computed for ``wallet``."""
-        return self._cyclos_user_values_and_paths(wallet)[0]
+    def _cyclos_watched_paths(self):
+        """Return the paths of ``cyclos_user_paths``."""
+        self.ensure_one()
+        return set((self.cyclos_user_paths or "").split())
+
+    def _cyclos_mapping_changed(self):
+        """Compute the wallets of these currencies with their new mapping,
+        refusing it if it reads fields Odoo cannot watch; their watched
+        fields are replaced by those read, at commit time."""
+        Wallet = self.env["res.partner.backend"]
+        data = Wallet._cyclos_user_fields_precommit_data()
+        data["reset"].update(self.ids)
+        self.env.flush_all()
+        for currency in self:
+            for path in sorted(leaf_paths(data["paths"].get(currency.id, ()))):
+                try:
+                    watched_path(self.pool, Wallet._name, path)
+                except ValueError as e:
+                    raise UserError(
+                        _(
+                            "Odoo cannot follow the changes of %(path)s, read "
+                            "by the Cyclos user fields of %(currency)s: %(error)s."
+                        )
+                        % {"path": path, "currency": currency.display_name, "error": e}
+                    ) from e
+
+    def _cyclos_watch_paths(self, collected, reset_ids):
+        """Add the paths ``collected`` (by currency id) to the watched fields
+        of their currency, replacing those of the currencies of
+        ``reset_ids``, then make Odoo watch them."""
+        for currency in self.browse(set(collected) | set(reset_ids)).exists():
+            old = currency._cyclos_watched_paths()
+            new = set(collected.get(currency.id, ()))
+            if currency.id not in reset_ids:
+                new |= old
+            new = leaf_paths(new)
+            if new != old:
+                currency.cyclos_user_paths = "\n".join(sorted(new)) or False
+        self.env.flush_all()
+        self.env["res.partner.backend"]._cyclos_watch_user_values_depends()
 
     def _cyclos_user_payload(self, values, user):
         """Return the Cyclos ``user`` object with ``values`` applied.
@@ -298,20 +346,30 @@ class AlternativeCurrency(models.Model):
             for name in values
             if not field_actions.get(name, {}).get("edit")
         )
-        if refused:
-            raise UserError(
-                _(
-                    "Cyclos does not let Odoo set the fields %(fields)s of "
-                    "the user of %(holder)s: remove them from the Cyclos user "
-                    "fields of %(currency)s, or give Odoo's Cyclos account the "
-                    "right to edit them."
-                )
-                % {
-                    "fields": ", ".join(refused),
-                    "holder": holder,
-                    "currency": self.display_name,
-                }
+        if not refused:
+            return
+        if len(refused) == 1:
+            message = _(
+                "Cyclos does not let Odoo set the field %(fields)s of the "
+                "user of %(holder)s: remove it from the Cyclos user fields of "
+                "%(currency)s, or give Odoo's Cyclos account the right to "
+                "edit it."
             )
+        else:
+            message = _(
+                "Cyclos does not let Odoo set the fields %(fields)s of the "
+                "user of %(holder)s: remove them from the Cyclos user fields "
+                "of %(currency)s, or give Odoo's Cyclos account the right to "
+                "edit them."
+            )
+        raise UserError(
+            message
+            % {
+                "fields": ", ".join(refused),
+                "holder": holder,
+                "currency": self.display_name,
+            }
+        )
 
     def cyclos_sync_all_user_fields(self):
         """Send the computed fields of every Cyclos user of the currency.
@@ -333,15 +391,8 @@ class AlternativeCurrency(models.Model):
         )
         failed = self.env["res.partner.backend"]
         for wallet in wallets:
-            try:
-                with self.env.cr.savepoint():
-                    wallet.cyclos_sync_user_fields()
-            except Exception as e:
-                _logger.warning("Cyclos user fields of %s not sent: %s", wallet, e)
+            if wallet._cyclos_sync_user_fields_recording_errors():
                 failed |= wallet
-                wallet.message_post(
-                    body=_("The Cyclos user fields could not be sent: %s") % e
-                )
         return {
             "type": "ir.actions.client",
             "tag": "display_notification",

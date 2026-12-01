@@ -1,6 +1,7 @@
 import json
 from unittest.mock import MagicMock, patch
 
+import requests
 from psycopg2 import IntegrityError
 
 from odoo.exceptions import UserError
@@ -16,12 +17,20 @@ class FakeCyclosUsers:
     ``edit_data`` maps a Cyclos user id to the ``user`` object that
     ``GET /users/{id}/data-for-edit`` returns; ``refuse`` lists the user
     ids whose update Cyclos refuses; ``editable`` lists the fields Cyclos
-    lets Odoo set, when creating or editing a user.
+    lets Odoo set, when creating or editing a user; ``unreachable``
+    makes every call fail as when Cyclos cannot be reached.
     """
 
-    def __init__(self, edit_data=None, refuse=(), editable=("name", "username", "email", "city", "other")):
+    def __init__(
+        self,
+        edit_data=None,
+        refuse=(),
+        editable=("name", "username", "email", "city", "other"),
+        unreachable=False,
+    ):
         self.edit_data = edit_data or {}
         self.refuse = set(refuse)
+        self.unreachable = unreachable
         self.field_actions = {name: {"edit": True} for name in editable}
         self.calls = []
 
@@ -34,6 +43,8 @@ class FakeCyclosUsers:
 
     def __call__(self, method, url, **kwargs):
         self.calls.append((method, url, kwargs))
+        if self.unreachable:
+            raise requests.exceptions.ConnectionError("Cyclos is unreachable")
         if url.endswith("/data-for-edit"):
             user_id = url.split("/users/")[1].split("/")[0]
             return MagicMock(
@@ -66,8 +77,8 @@ class FakeCyclosUsers:
         return MagicMock(text="{}")
 
 
-class TestCyclosUserFields(TransactionCase):
-    """Fields of Cyclos users computed in Odoo from a mapping on the currency."""
+class CyclosUserFieldsCase(TransactionCase):
+    """Currencies with a Cyclos user field mapping, and their wallets."""
 
     def _currency(self, mapping=None):
         unit_product = self.env.ref(
@@ -114,6 +125,11 @@ class TestCyclosUserFields(TransactionCase):
                 "cyclos_status": "active",
             }
         )
+
+
+
+class TestCyclosUserFields(CyclosUserFieldsCase):
+    """Fields of Cyclos users computed in Odoo from a mapping on the currency."""
 
     def _values(self, mapping, **partner_values):
         currency = self._currency(mapping)

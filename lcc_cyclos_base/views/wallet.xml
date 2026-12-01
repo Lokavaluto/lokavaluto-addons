@@ -15,6 +15,16 @@
                     <field name="cyclos_password_pending" />
                     <field name="cyclos_status" />
                     <field name="cyclos_create_response" />
+                    <field name="cyclos_user_sync_needed" />
+                    <field name="cyclos_user_values_error"
+                        groups="lcc_lokavaluto_app_connection.group_wallet_accounts_manager,base.group_system"
+                        attrs="{'invisible': [('cyclos_user_values_error', '=', False)]}" />
+                    <field name="cyclos_user_sync_error"
+                        groups="lcc_lokavaluto_app_connection.group_wallet_accounts_manager,base.group_system"
+                        attrs="{'invisible': [('cyclos_user_sync_error', '=', False)]}" />
+                    <field name="cyclos_user_values" groups="base.group_no_one" />
+                    <field name="cyclos_user_values_sent" groups="base.group_no_one" />
+                    <field name="cyclos_user_values_refused" groups="base.group_no_one" />
                 </group>
                 <footer>
                     <button name="cyclos_validate_user" type="object"

@@ -6,7 +6,7 @@
     "author": "Lokavaluto",
     "website": "https://lokavaluto.fr",
     "category": "Website",
-    "version": "16.0.1.5.0",
+    "version": "16.0.1.6.0",
     "licence": "AGPL-3",
     # any module necessary for this one to work correctly
     "depends": [
@@ -27,6 +27,7 @@
         "data/cyclos_data.xml",
         "data/mail_template_cyclos_password_setup.xml",
         "data/ir_cron_cyclos_password_setup.xml",
+        "data/ir_cron_cyclos_user_fields.xml",
     ],
     "assets": {
         "web.assets_frontend": [

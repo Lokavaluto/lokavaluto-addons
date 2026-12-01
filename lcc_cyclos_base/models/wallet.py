@@ -1,6 +1,8 @@
 import json
 import logging
 import secrets
+import threading
+from collections import defaultdict
 from urllib.parse import urlencode
 
 import requests
@@ -10,6 +12,7 @@ from odoo.exceptions import UserError
 
 from odoo.addons.lcc_lokavaluto_app_connection import tools
 
+from .cyclos_user_field import dump_cyclos_values, watched_path
 from .res_partner import CYCLOS_LOGIN_PRINCIPAL_TYPE
 
 _logger = logging.getLogger(__name__)
@@ -23,6 +26,29 @@ CYCLOS_WEB_CHANNEL = "main"
 CYCLOS_CONTENT_PAGE_ROUTE = "page-content!page="
 ## Status of a Cyclos password the holder chose themselves.
 CYCLOS_PASSWORD_CHOSEN_STATUS = "active"
+
+## Fields the Cyclos user fields of a wallet depend on, besides those its
+## currency's mapping reads (``cyclos_user_paths`` of the currencies).
+CYCLOS_USER_VALUES_DEPENDS = (
+    "type",
+    "alt_currency_id",
+    "alt_currency_id.cyclos_user_field_ids.name",
+    "alt_currency_id.cyclos_user_field_ids.value",
+)
+## Cyclos user fields of a currency without mapping.
+NO_CYCLOS_USER_VALUES = dump_cyclos_values({})
+## Scheduled action sending the Cyclos user fields that changed.
+CYCLOS_USER_SYNC_CRON = "lcc_cyclos_base.ir_cron_cyclos_sync_user_fields"
+## Wallets sent by one run of that action; it runs again for the others.
+CYCLOS_USER_SYNC_BATCH = 50
+## Key of the data kept until commit time, in ``cr.precommit.data``.
+CYCLOS_USER_FIELDS_PRECOMMIT = "lcc_cyclos_base.cyclos_user_fields"
+CYCLOS_USER_VALUES_GROUPS = (
+    "lcc_lokavaluto_app_connection.group_wallet_accounts_manager,base.group_system"
+)
+## Outcomes of a failed sending of the Cyclos user fields.
+CYCLOS_USER_SYNC_REFUSED = "refused"
+CYCLOS_USER_SYNC_FAILED = "failed"
 
 
 class ResPartnerBackend(models.Model):
@@ -66,6 +92,160 @@ class ResPartnerBackend(models.Model):
         copy=False,
         tracking=True,
     )
+
+    cyclos_user_values = fields.Text(
+        string="Cyclos user fields",
+        groups=CYCLOS_USER_VALUES_GROUPS,
+        compute="_compute_cyclos_user_values",
+        store=True,
+        help="Fields of the Cyclos user computed by the mapping of the "
+        "currency, as JSON.",
+    )
+    cyclos_user_values_error = fields.Text(
+        string="Cyclos user fields error",
+        groups=CYCLOS_USER_VALUES_GROUPS,
+        compute="_compute_cyclos_user_values",
+        store=True,
+        help="Why the mapping of the currency could not compute the fields "
+        "of the Cyclos user.",
+    )
+    cyclos_user_values_sent = fields.Text(
+        string="Cyclos user fields sent",
+        groups=CYCLOS_USER_VALUES_GROUPS,
+        copy=False,
+        help="Fields of the Cyclos user that Cyclos last accepted, as JSON.",
+    )
+    cyclos_user_values_refused = fields.Text(
+        string="Cyclos user fields refused",
+        groups=CYCLOS_USER_VALUES_GROUPS,
+        copy=False,
+        help="Fields of the Cyclos user that Cyclos last refused, as JSON: "
+        "Odoo sends them again only from the Synchronize to Cyclos button.",
+    )
+    cyclos_user_sync_error = fields.Text(
+        string="Cyclos user fields sending error",
+        groups=CYCLOS_USER_VALUES_GROUPS,
+        copy=False,
+        help="Why Odoo could not send the fields of the Cyclos user.",
+    )
+    cyclos_user_sync_needed = fields.Boolean(
+        string="Cyclos user fields to send",
+        compute="_compute_cyclos_user_sync_needed",
+        store=True,
+        index=True,
+        help="The computed fields of the Cyclos user changed since Cyclos "
+        "last accepted or refused them: Odoo sends them shortly.",
+    )
+
+    def _cyclos_user_values_depends(self):
+        """Return the dependencies of the Cyclos user fields of wallets.
+
+        They include the fields that the mappings of the currencies read,
+        stored in the database (``cyclos_user_paths``): the registry asks
+        for them when it is set up.
+        """
+        cr = self.env.cr
+        cr.execute(
+            "SELECT 1 FROM information_schema.columns "
+            "WHERE table_name = 'res_alt_currency' "
+            "AND column_name = 'cyclos_user_paths'"
+        )
+        if not cr.fetchone():
+            return list(CYCLOS_USER_VALUES_DEPENDS)
+        cr.execute(
+            "SELECT cyclos_user_paths FROM res_alt_currency "
+            "WHERE cyclos_user_paths IS NOT NULL"
+        )
+        depends = set()
+        for (paths,) in cr.fetchall():
+            for path in paths.split():
+                try:
+                    depend = watched_path(self.pool, self._name, path, check_leaf=False)
+                except ValueError as e:
+                    _logger.warning("Cyclos user fields: %s not watched: %s", path, e)
+                    continue
+                if depend:
+                    depends.add(depend)
+        return [*CYCLOS_USER_VALUES_DEPENDS, *sorted(depends)]
+
+    def _cyclos_watch_user_values_depends(self):
+        """Set up the registry again if the dependencies of the Cyclos user
+        fields stored in the database differ from those it watches; the
+        other Odoo processes reload theirs at their next request."""
+        field = self._fields["cyclos_user_values"]
+        if not self.pool.ready:
+            ## The registry is being loaded: it is set up once loaded.
+            return
+        if tuple(self._cyclos_user_values_depends()) != self.pool.field_depends[field]:
+            _logger.info("Cyclos user fields: watching the fields read again")
+            self.pool.setup_models(self.env.cr)
+
+    def _cyclos_user_fields_precommit_data(self):
+        """Return the data gathered until commit time: the paths read by the
+        mappings, by currency id (``paths``), the currencies whose mapping
+        changed (``reset``), and whether wallets are to send (``trigger``)."""
+        precommit = self.env.cr.precommit
+        data = precommit.data.get(CYCLOS_USER_FIELDS_PRECOMMIT)
+        if data is None:
+            data = precommit.data[CYCLOS_USER_FIELDS_PRECOMMIT] = {
+                "paths": defaultdict(set),
+                "reset": set(),
+                "trigger": False,
+            }
+            precommit.add(self.sudo()._cyclos_user_fields_precommit)
+        return data
+
+    def _cyclos_user_fields_precommit(self):
+        """When the transaction is flushed, watch the fields the mappings
+        read and wake the sending of the Cyclos user fields up.
+
+        Odoo flushes before committing, but also in the middle of a
+        transaction: while it installs or updates the module, before its
+        scheduled action is loaded, which then has nothing to send.
+        """
+        data = self.env.cr.precommit.data.pop(CYCLOS_USER_FIELDS_PRECOMMIT)
+        self.env["res.alt.currency"]._cyclos_watch_paths(data["paths"], data["reset"])
+        cron = self.env.ref(CYCLOS_USER_SYNC_CRON, raise_if_not_found=False)
+        if data["trigger"] and cron:
+            cron._trigger()
+
+    @api.depends(lambda self: self._cyclos_user_values_depends())
+    def _compute_cyclos_user_values(self):
+        """Compute the Cyclos user fields; a failing mapping gives an error
+        instead, so that it never prevents saving what it reads."""
+        collected = self._cyclos_user_fields_precommit_data()["paths"]
+        for wallet in self:
+            currency = wallet.alt_currency_id
+            values = error = False
+            if wallet.type == "cyclos" and currency:
+                ## Wallets being edited in a form are not saved: what they
+                ## read needs no watching.
+                paths = collected[currency.id] if isinstance(currency.id, int) else set()
+                try:
+                    values = dump_cyclos_values(currency._cyclos_user_values(wallet, paths))
+                except UserError as e:
+                    error = str(e)
+            wallet.cyclos_user_values = values
+            wallet.cyclos_user_values_error = error
+
+    @api.depends(
+        "cyclos_id",
+        "cyclos_user_values",
+        "cyclos_user_values_sent",
+        "cyclos_user_values_refused",
+    )
+    def _compute_cyclos_user_sync_needed(self):
+        for wallet in self:
+            values = wallet.cyclos_user_values
+            wallet.cyclos_user_sync_needed = bool(
+                wallet.cyclos_id
+                and values
+                and values != NO_CYCLOS_USER_VALUES
+                and values
+                not in (wallet.cyclos_user_values_sent, wallet.cyclos_user_values_refused)
+            )
+        if any(self.mapped("cyclos_user_sync_needed")):
+            self._cyclos_user_fields_precommit_data()["trigger"] = True
 
     @api.model_create_multi
     def create(self, vals_list):
@@ -371,7 +551,7 @@ class ResPartnerBackend(models.Model):
             )
             edit_data = json.loads(res.text)
             currency._cyclos_check_editable(
-                values, edit_data["profileFieldActions"], record.display_name
+                values, edit_data["profileFieldActions"], record.partner_id.display_name
             )
             user = edit_data["user"]
             currency._cyclos_rest_call(
@@ -379,6 +559,70 @@ class ResPartnerBackend(models.Model):
                 f"/users/{record.cyclos_id}",
                 data=currency._cyclos_user_payload(values, user),
             )
+            record.write(
+                {
+                    "cyclos_user_values_sent": dump_cyclos_values(values),
+                    "cyclos_user_values_refused": False,
+                    "cyclos_user_sync_error": False,
+                }
+            )
+
+    def _cyclos_sync_user_fields_recording_errors(self):
+        """Send the Cyclos user fields, recording a failure on the wallet.
+
+        Return ``None`` when Cyclos accepted them; otherwise
+        ``CYCLOS_USER_SYNC_REFUSED`` when Odoo or Cyclos refused these values
+        (they are not sent again until they change), or
+        ``CYCLOS_USER_SYNC_FAILED`` when sending failed otherwise, Cyclos
+        being unreachable for instance (they stay to send).
+        """
+        self.ensure_one()
+        values = self.cyclos_user_values
+        try:
+            with self.env.cr.savepoint():
+                self.cyclos_sync_user_fields()
+        except (UserError, ValueError) as e:
+            outcome, refused = CYCLOS_USER_SYNC_REFUSED, values
+            error = e
+        except Exception as e:
+            outcome, refused = CYCLOS_USER_SYNC_FAILED, self.cyclos_user_values_refused
+            error = e
+        else:
+            return None
+        _logger.warning("Cyclos user fields of %s not sent: %s", self, error)
+        if str(error) != self.cyclos_user_sync_error:
+            self.message_post(
+                body=_("The Cyclos user fields could not be sent: %s") % error
+            )
+        vals = {
+            "cyclos_user_sync_error": str(error),
+            "cyclos_user_values_refused": refused,
+        }
+        ## Writing unchanged values would only conflict with concurrent
+        ## changes of the wallet.
+        vals = {name: value for name, value in vals.items() if self[name] != value}
+        if vals:
+            self.write(vals)
+        return outcome
+
+    @api.model
+    def _cron_cyclos_sync_user_fields(self):
+        """Send the Cyclos user fields that changed, committing after each
+        wallet; run again at once while wallets remain, unless sending
+        failed for a reason other than a refusal."""
+        wallets = self.search(
+            [("cyclos_user_sync_needed", "=", True)],
+            order="id",
+            limit=CYCLOS_USER_SYNC_BATCH + 1,
+        )
+        failed = False
+        for wallet in wallets[:CYCLOS_USER_SYNC_BATCH]:
+            outcome = wallet._cyclos_sync_user_fields_recording_errors()
+            failed = failed or outcome == CYCLOS_USER_SYNC_FAILED
+            if not getattr(threading.current_thread(), "testing", False):
+                self.env.cr.commit()
+        if len(wallets) > CYCLOS_USER_SYNC_BATCH and not failed:
+            self.env.ref(CYCLOS_USER_SYNC_CRON)._trigger()
 
     def _force_cyclos_password(self, password) -> None:
         for record in self:

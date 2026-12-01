@@ -51,6 +51,17 @@ msgid "Block Cyclos Wallet"
 msgstr "Bloquer le portefeuille"
 
 #. module: lcc_cyclos_base
+#: model_terms:ir.ui.view,arch_db:lcc_cyclos_base.res_alt_currency_cyclos_view_form
+msgid ""
+"Changing these lines changes the fields of every Cyclos user\n"
+"                    of this currency whose computed values change: Odoo sends them\n"
+"                    within minutes."
+msgstr ""
+"Modifier ces lignes modifie les champs de chaque utilisateur Cyclos\n"
+"                    de cette monnaie dont les valeurs calculées changent : Odoo les envoie\n"
+"                    en quelques minutes."
+
+#. module: lcc_cyclos_base
 #: model:ir.model.fields,field_description:lcc_cyclos_base.field_res_company__cyclos_client_token
 msgid "Client token auth for cyclos server"
 msgstr "Token d'authentification Cyclos"
@@ -87,6 +98,17 @@ msgid "Cyclos Debit Wallet Partner"
 msgstr "Contact portefeuille de débit Cyclos"
 
 #. module: lcc_cyclos_base
+#. odoo-python
+#: code:addons/lcc_cyclos_base/models/res_alt_currency.py:0
+#, python-format
+msgid ""
+"Cyclos does not let Odoo set the field %(fields)s of the user of %(holder)s:"
+" remove it from the Cyclos user fields of %(currency)s, or give Odoo's "
+"Cyclos account the right to edit it."
+msgstr ""
+"Cyclos ne permet pas à Odoo de renseigner le champ %(fields)s de l'utilisateur de %(holder)s : retirez-le des champs des utilisateurs Cyclos de %(currency)s, ou donnez au compte Cyclos d'Odoo le droit de le modifier."
+
+#. module: lcc_cyclos_base
 #: model:ir.model.fields,field_description:lcc_cyclos_base.field_res_partner_backend__cyclos_status
 msgid "Cyclos Status"
 msgstr "État Cyclos"
@@ -112,9 +134,64 @@ msgid "Cyclos specific"
 msgstr "Spécifique Cyclos"
 
 #. module: lcc_cyclos_base
+#: model:ir.model.fields,field_description:lcc_cyclos_base.field_res_partner_backend__cyclos_user_values_error
+msgid "Cyclos user fields error"
+msgstr "Erreur des champs de l'utilisateur Cyclos"
+
+#. module: lcc_cyclos_base
+#: model:ir.model.fields,field_description:lcc_cyclos_base.field_res_partner_backend__cyclos_user_values_refused
+msgid "Cyclos user fields refused"
+msgstr "Champs de l'utilisateur Cyclos refusés"
+
+#. module: lcc_cyclos_base
+#: model:ir.model.fields,field_description:lcc_cyclos_base.field_res_partner_backend__cyclos_user_sync_error
+msgid "Cyclos user fields sending error"
+msgstr "Erreur d'envoi des champs de l'utilisateur Cyclos"
+
+#. module: lcc_cyclos_base
+#: model:ir.model.fields,field_description:lcc_cyclos_base.field_res_partner_backend__cyclos_user_values_sent
+msgid "Cyclos user fields sent"
+msgstr "Champs de l'utilisateur Cyclos envoyés"
+
+#. module: lcc_cyclos_base
+#: model:ir.model.fields,field_description:lcc_cyclos_base.field_res_partner_backend__cyclos_user_sync_needed
+msgid "Cyclos user fields to send"
+msgstr "Champs de l'utilisateur Cyclos à envoyer"
+
+#. module: lcc_cyclos_base
 #: model_terms:ir.ui.view,arch_db:lcc_cyclos_base.wallet_cyclos_form_view
 msgid "Disable Cyclos Wallet"
 msgstr "Désactiver le portefeuille"
+
+#. module: lcc_cyclos_base
+#: model:ir.model.fields,help:lcc_cyclos_base.field_res_partner_backend__cyclos_user_values
+msgid ""
+"Fields of the Cyclos user computed by the mapping of the currency, as JSON."
+msgstr ""
+"Champs de l'utilisateur Cyclos calculés par la table de correspondance de la monnaie, en JSON."
+
+#. module: lcc_cyclos_base
+#: model:ir.model.fields,help:lcc_cyclos_base.field_res_partner_backend__cyclos_user_values_sent
+msgid "Fields of the Cyclos user that Cyclos last accepted, as JSON."
+msgstr ""
+"Champs de l'utilisateur Cyclos que Cyclos a acceptés en dernier, en JSON."
+
+#. module: lcc_cyclos_base
+#: model:ir.model.fields,help:lcc_cyclos_base.field_res_partner_backend__cyclos_user_values_refused
+msgid ""
+"Fields of the Cyclos user that Cyclos last refused, as JSON: Odoo sends them"
+" again only from the Synchronize to Cyclos button."
+msgstr ""
+"Champs de l'utilisateur Cyclos que Cyclos a refusés en dernier, en JSON : Odoo ne les renvoie que par le bouton Synchroniser vers Cyclos."
+
+#. module: lcc_cyclos_base
+#: model:ir.model.fields,help:lcc_cyclos_base.field_res_alt_currency__cyclos_user_paths
+msgid ""
+"Fields read, from the wallet, to compute the Cyclos user fields of the "
+"wallets of this currency, one per line: when one of them changes, Odoo "
+"computes the fields again and sends those that changed."
+msgstr ""
+"Champs lus, depuis le portefeuille, pour calculer les champs des utilisateurs Cyclos des portefeuilles de cette monnaie, un par ligne : quand l'un d'eux change, Odoo recalcule les champs et envoie ceux qui ont changé."
 
 #. module: lcc_cyclos_base
 #: model:ir.model.fields,field_description:lcc_cyclos_base.field_res_company__cyclos_date_last_reconversion_check
@@ -132,6 +209,24 @@ msgstr "Login pour le serveur Cyclos"
 #: model:ir.model.fields,field_description:lcc_cyclos_base.field_res_alt_currency__cyclos_server_principal_type
 msgid "Login type for cyclos server"
 msgstr "Type de login pour le serveur Cyclos"
+
+#. module: lcc_cyclos_base
+#. odoo-python
+#: code:addons/lcc_cyclos_base/models/res_alt_currency.py:0
+#, python-format
+msgid ""
+"Odoo cannot follow the changes of %(path)s, read by the Cyclos user fields "
+"of %(currency)s: %(error)s."
+msgstr ""
+"Odoo ne peut pas suivre les modifications de %(path)s, lu par les champs des utilisateurs Cyclos de %(currency)s : %(error)s."
+
+#. module: lcc_cyclos_base
+#: model:ir.model.fields,help:lcc_cyclos_base.field_res_partner_backend__cyclos_user_sync_needed
+msgid ""
+"The computed fields of the Cyclos user changed since Cyclos last accepted or"
+" refused them: Odoo sends them shortly."
+msgstr ""
+"Les champs calculés de l'utilisateur Cyclos ont changé depuis que Cyclos les a acceptés ou refusés : Odoo les envoie sous peu."
 
 #. module: lcc_cyclos_base
 #: model:ir.model.fields,help:lcc_cyclos_base.field_res_alt_currency__cyclos_server_principal_type
@@ -274,6 +369,31 @@ msgstr "Identifiant de l'utilisateur Cyclos de ce portefeuille, tel que Cyclos l
 #: model_terms:ir.ui.view,arch_db:lcc_cyclos_base.wallet_cyclos_form_view
 msgid "Send password setup e-mail"
 msgstr "Envoyer le courriel de choix du mot de passe"
+
+#. module: lcc_cyclos_base
+#: model:ir.actions.server,name:lcc_cyclos_base.ir_cron_cyclos_sync_user_fields_ir_actions_server
+#: model:ir.cron,cron_name:lcc_cyclos_base.ir_cron_cyclos_sync_user_fields
+msgid "Wallet: send the Cyclos user fields that changed"
+msgstr ""
+"Portefeuille : envoyer les champs des utilisateurs Cyclos qui ont changé"
+
+#. module: lcc_cyclos_base
+#: model:ir.model.fields,field_description:lcc_cyclos_base.field_res_alt_currency__cyclos_user_paths
+msgid "Watched fields"
+msgstr "Champs suivis"
+
+#. module: lcc_cyclos_base
+#: model:ir.model.fields,help:lcc_cyclos_base.field_res_partner_backend__cyclos_user_sync_error
+msgid "Why Odoo could not send the fields of the Cyclos user."
+msgstr "Pourquoi Odoo n'a pas pu envoyer les champs de l'utilisateur Cyclos."
+
+#. module: lcc_cyclos_base
+#: model:ir.model.fields,help:lcc_cyclos_base.field_res_partner_backend__cyclos_user_values_error
+msgid ""
+"Why the mapping of the currency could not compute the fields of the Cyclos "
+"user."
+msgstr ""
+"Pourquoi la table de correspondance de la monnaie n'a pas pu calculer les champs de l'utilisateur Cyclos."
 
 #. module: lcc_cyclos_base
 #: model:mail.template,subject:lcc_cyclos_base.mail_template_cyclos_password_setup
@@ -668,8 +788,8 @@ msgstr "Champs des utilisateurs Cyclos de cette monnaie qu'Odoo calcule à parti
 #: model_terms:ir.ui.view,arch_db:lcc_cyclos_base.res_alt_currency_cyclos_view_form
 msgid ""
 "Fields of the Cyclos users of this currency, computed by Odoo\n"
-"                    from their wallet: sent when the Cyclos user is created, and\n"
-"                    by the synchronization. <b>Cyclos field</b>: <code>name</code>,\n"
+"                    from their wallet: sent when the Cyclos user is created, then\n"
+"                    each time they change. <b>Cyclos field</b>: <code>name</code>,\n"
 "                    <code>username</code>, <code>email</code> or the internal name\n"
 "                    of a custom field. <b>Value</b>: the name of a field of the\n"
 "                    wallet (<code>cyclos_login</code>), or a Python expression where\n"
@@ -681,8 +801,8 @@ msgid ""
 "                    not listed here is left as it is."
 msgstr ""
 "Champs des utilisateurs Cyclos de cette monnaie, calculés par Odoo\n"
-"                    à partir de leur portefeuille : envoyés à la création de l'utilisateur Cyclos, et\n"
-"                    par la synchronisation. <b>Champ Cyclos</b> : <code>name</code>,\n"
+"                    à partir de leur portefeuille : envoyés à la création de l'utilisateur Cyclos, puis\n"
+"                    à chacun de leurs changements. <b>Champ Cyclos</b> : <code>name</code>,\n"
 "                    <code>username</code>, <code>email</code> ou le nom interne\n"
 "                    d'un champ personnalisé. <b>Valeur</b> : le nom d'un champ du\n"
 "                    portefeuille (<code>cyclos_login</code>), ou une expression Python où\n"
