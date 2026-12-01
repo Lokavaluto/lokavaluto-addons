@@ -1,0 +1,237 @@
+# Translation of Odoo Server.
+# This file contains the translation of the following modules:
+# 	* lcc_dynamic_contract_update
+#
+msgid ""
+msgstr ""
+"Project-Id-Version: Odoo Server 16.0\n"
+"Report-Msgid-Bugs-To: \n"
+"POT-Creation-Date: 2026-12-16 21:39+0000\n"
+"PO-Revision-Date: 2026-12-16 21:39+0000\n"
+"Last-Translator: Stéphan Sainléger <stephan.sainleger@elabore.coop>\n"
+"Language-Team: French\n"
+"Language: fr\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: \n"
+"Plural-Forms: nplurals=2; plural=(n > 1);\n"
+
+#. module: lcc_dynamic_contract_update
+#: model:ir.model.fields,field_description:lcc_dynamic_contract_update.field_res_partner__allocation_contract_id
+#: model:ir.model.fields,field_description:lcc_dynamic_contract_update.field_res_users__allocation_contract_id
+#: model_terms:ir.ui.view,arch_db:lcc_dynamic_contract_update.view_partner_form_allocation_contract
+msgid "Allocation Contract"
+msgstr "Contrat de versement d'allocations"
+
+#. module: lcc_dynamic_contract_update
+#: model:ir.model.fields,field_description:lcc_dynamic_contract_update.field_res_partner__allocation_amount
+#: model:ir.model.fields,field_description:lcc_dynamic_contract_update.field_res_users__allocation_amount
+msgid "Allocation amount"
+msgstr "Montant de l'allocation"
+
+#. module: lcc_dynamic_contract_update
+#. odoo-python
+#: code:addons/lcc_dynamic_contract_update/models/res_partner.py:0
+#, python-format
+msgid ""
+"Allocation contract %(contract)s has no wallet configured; the currency "
+"products cannot be determined."
+msgstr ""
+"Le contrat de versement d'allocations %(contract)s n'a pas de portefeuille "
+"configuré ; les produits de la monnaie ne peuvent pas être déterminés."
+
+#. module: lcc_dynamic_contract_update
+#: model:ir.model,name:lcc_dynamic_contract_update.model_res_alt_currency
+msgid "Alternative Currency"
+msgstr "Monnaie alternative"
+
+#. module: lcc_dynamic_contract_update
+#: model:ir.model.fields,help:lcc_dynamic_contract_update.field_res_partner__contribution_amount
+#: model:ir.model.fields,help:lcc_dynamic_contract_update.field_res_users__contribution_amount
+msgid ""
+"Amount actually paid by the partner. When it differs from the allocation, an"
+" under-donation or over-donation line adjusts the allocation contract "
+"invoice total."
+msgstr ""
+"Montant effectivement payé par le partenaire. Lorsqu'il diffère de "
+"l'allocation, une ligne de sous-don ou de sur-don ajuste le total de la "
+"facture du contrat de versement d'allocations."
+
+#. module: lcc_dynamic_contract_update
+#: model:ir.model.fields,help:lcc_dynamic_contract_update.field_res_partner__allocation_amount
+#: model:ir.model.fields,help:lcc_dynamic_contract_update.field_res_users__allocation_amount
+msgid ""
+"Amount of digital currency units to credit to the partner's wallet through "
+"the allocation contract."
+msgstr ""
+"Nombre d'unités de monnaie numérique à verser sur le portefeuille du "
+"partenaire via le contrat de versement d'allocations."
+
+#. module: lcc_dynamic_contract_update
+#: model:ir.model,name:lcc_dynamic_contract_update.model_res_partner
+msgid "Contact"
+msgstr "Contact"
+
+#. module: lcc_dynamic_contract_update
+#: model:ir.model,name:lcc_dynamic_contract_update.model_contract_contract
+msgid "Contract"
+msgstr "Contrat"
+
+#. module: lcc_dynamic_contract_update
+#. odoo-python
+#: code:addons/lcc_dynamic_contract_update/models/res_partner.py:0
+#, python-format
+msgid "Contract %(contract)s does not belong to partner %(partner)s."
+msgstr "Le contrat %(contract)s n'appartient pas au partenaire %(partner)s."
+
+#. module: lcc_dynamic_contract_update
+#. odoo-python
+#: code:addons/lcc_dynamic_contract_update/models/res_partner.py:0
+#, python-format
+msgid ""
+"Contract %(contract)s has several donation lines; the allocation contract "
+"cannot be aligned."
+msgstr ""
+"Le contrat %(contract)s comporte plusieurs lignes de don ; le contrat de "
+"versement d'allocations ne peut pas être aligné."
+
+#. module: lcc_dynamic_contract_update
+#. odoo-python
+#: code:addons/lcc_dynamic_contract_update/models/res_partner.py:0
+#, python-format
+msgid ""
+"Contract %(contract)s has several lines for the currency unit product "
+"%(product)s; the allocation contract cannot be aligned."
+msgstr ""
+"Le contrat %(contract)s comporte plusieurs lignes pour le produit d'unité "
+"de monnaie %(product)s ; le contrat de versement d'allocations ne peut pas "
+"être aligné."
+
+#. module: lcc_dynamic_contract_update
+#. odoo-python
+#: code:addons/lcc_dynamic_contract_update/models/res_partner.py:0
+#, python-format
+msgid "Contract %s is archived and cannot be used as an allocation contract."
+msgstr ""
+"Le contrat %s est archivé et ne peut pas être utilisé comme contrat de "
+"versement d'allocations."
+
+#. module: lcc_dynamic_contract_update
+#: model:ir.model.fields,help:lcc_dynamic_contract_update.field_res_partner__allocation_contract_id
+#: model:ir.model.fields,help:lcc_dynamic_contract_update.field_res_users__allocation_contract_id
+msgid ""
+"Contract whose recurring lines are kept aligned with the allocation and "
+"contribution amounts of this partner."
+msgstr ""
+"Contrat dont les lignes récurrentes sont maintenues alignées sur les "
+"montants d'allocation et de cotisation de ce partenaire."
+
+#. module: lcc_dynamic_contract_update
+#: model:ir.model.fields,field_description:lcc_dynamic_contract_update.field_res_partner__contribution_amount
+#: model:ir.model.fields,field_description:lcc_dynamic_contract_update.field_res_users__contribution_amount
+msgid "Contribution amount"
+msgstr "Montant de la cotisation"
+
+#. module: lcc_dynamic_contract_update
+#. odoo-python
+#: code:addons/lcc_dynamic_contract_update/models/res_partner.py:0
+#, python-format
+msgid ""
+"Currency %(currency)s has no %(label)s product configured; it is required to"
+" align allocation contract %(contract)s."
+msgstr ""
+"La monnaie %(currency)s n'a pas de produit de %(label)s configuré ; il est "
+"requis pour aligner le contrat de versement d'allocations %(contract)s."
+
+#. module: lcc_dynamic_contract_update
+#. odoo-python
+#: code:addons/lcc_dynamic_contract_update/models/res_partner.py:0
+#, python-format
+msgid ""
+"Currency %(currency)s has no currency unit product configured; it is "
+"required to build the allocation contract lines."
+msgstr ""
+"La monnaie %(currency)s n'a pas de produit d'unité de monnaie configuré ; "
+"il est requis pour construire les lignes du contrat de versement "
+"d'allocations."
+
+#. module: lcc_dynamic_contract_update
+#: model:ir.model.fields,field_description:lcc_dynamic_contract_update.field_res_alt_currency__over_donation_product_id
+msgid "Over-donation Product"
+msgstr "Produit de sur-don"
+
+#. module: lcc_dynamic_contract_update
+#. odoo-python
+#: code:addons/lcc_dynamic_contract_update/models/res_partner.py:0
+#, python-format
+msgid ""
+"Partner %(partner)s has a contribution amount without an allocation amount; "
+"the allocation contract cannot be aligned."
+msgstr ""
+"Le partenaire %(partner)s a un montant de cotisation sans montant "
+"d'allocation ; le contrat de versement d'allocations ne peut pas être "
+"aligné."
+
+#. module: lcc_dynamic_contract_update
+#. odoo-python
+#: code:addons/lcc_dynamic_contract_update/models/res_partner.py:0
+#, python-format
+msgid "Partner %(partner)s: the allocation amount cannot be negative."
+msgstr "Partenaire %(partner)s : le montant de l'allocation ne peut pas être négatif."
+
+#. module: lcc_dynamic_contract_update
+#. odoo-python
+#: code:addons/lcc_dynamic_contract_update/models/res_partner.py:0
+#, python-format
+msgid "Partner %(partner)s: the contribution amount cannot be negative."
+msgstr "Partenaire %(partner)s : le montant de la cotisation ne peut pas être négatif."
+
+#. module: lcc_dynamic_contract_update
+#: model:ir.model.fields,help:lcc_dynamic_contract_update.field_res_alt_currency__under_donation_product_id
+msgid ""
+"Product used on the allocation contract when the allocation is higher than "
+"the contribution. The line carries the negative difference between the "
+"contribution and the allocation."
+msgstr ""
+"Produit utilisé sur le contrat de versement d'allocations lorsque "
+"l'allocation est supérieure à la cotisation. La ligne porte la différence "
+"négative entre la cotisation et l'allocation."
+
+#. module: lcc_dynamic_contract_update
+#: model:ir.model.fields,help:lcc_dynamic_contract_update.field_res_alt_currency__over_donation_product_id
+msgid ""
+"Product used on the allocation contract when the contribution is higher than"
+" the allocation. The line carries the positive difference between the "
+"contribution and the allocation."
+msgstr ""
+"Produit utilisé sur le contrat de versement d'allocations lorsque la "
+"cotisation est supérieure à l'allocation. La ligne porte la différence "
+"positive entre la cotisation et l'allocation."
+
+#. module: lcc_dynamic_contract_update
+#: model:ir.model.fields,field_description:lcc_dynamic_contract_update.field_res_alt_currency__under_donation_product_id
+msgid "Under-donation Product"
+msgstr "Produit de sous-don"
+
+#. module: lcc_dynamic_contract_update
+#. odoo-python
+#: code:addons/lcc_dynamic_contract_update/models/res_partner.py:0
+#, python-format
+msgid "Wallet %(wallet)s of allocation contract %(contract)s has no currency."
+msgstr ""
+"Le portefeuille %(wallet)s du contrat de versement d'allocations "
+"%(contract)s n'a pas de monnaie."
+
+#. module: lcc_dynamic_contract_update
+#. odoo-python
+#: code:addons/lcc_dynamic_contract_update/models/res_partner.py:0
+#, python-format
+msgid "over-donation"
+msgstr "sur-don"
+
+#. module: lcc_dynamic_contract_update
+#. odoo-python
+#: code:addons/lcc_dynamic_contract_update/models/res_partner.py:0
+#, python-format
+msgid "under-donation"
+msgstr "sous-don"
