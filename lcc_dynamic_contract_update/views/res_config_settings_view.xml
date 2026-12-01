@@ -1,0 +1,64 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+
+    <record id="res_config_settings_view_form" model="ir.ui.view">
+        <field name="name">res.config.settings.form.dynamic.contract</field>
+        <field name="model">res.config.settings</field>
+        <field name="inherit_id" ref="base.res_config_settings_view_form" />
+        <field name="arch" type="xml">
+            <xpath expr="//div[hasclass('settings')]" position="inside">
+                <div
+                    class="app_settings_block"
+                    data-string="Dynamic Contract Sync"
+                    string="Dynamic Contract Sync"
+                    data-key="partner_contract_dynamic_sync"
+                >
+                    <h2>Dynamic Contract Recurring Line</h2>
+                    <div class="row mt16 o_settings_container">
+                        <div class="col-12 col-lg-6 o_setting_box">
+                            <div class="o_setting_right_pane">
+                                <label for="dynamic_contract_product_a_id" />
+                                <div class="text-muted">
+                                    Used when Comparison Field 1 minus
+                                    Comparison Field 2 is negative.
+                                </div>
+                                <field name="dynamic_contract_product_a_id" />
+                            </div>
+                        </div>
+                        <div class="col-12 col-lg-6 o_setting_box">
+                            <div class="o_setting_right_pane">
+                                <label for="dynamic_contract_product_b_id" />
+                                <div class="text-muted">
+                                    Used when Comparison Field 1 minus
+                                    Comparison Field 2 is zero or positive.
+                                </div>
+                                <field name="dynamic_contract_product_b_id" />
+                            </div>
+                        </div>
+                        <div class="col-12 col-lg-6 o_setting_box">
+                            <div class="o_setting_right_pane">
+                                <label
+                                    for="dynamic_contract_comparison_field_1_id"
+                                />
+                                <field
+                                    name="dynamic_contract_comparison_field_1_id"
+                                />
+                            </div>
+                        </div>
+                        <div class="col-12 col-lg-6 o_setting_box">
+                            <div class="o_setting_right_pane">
+                                <label
+                                    for="dynamic_contract_comparison_field_2_id"
+                                />
+                                <field
+                                    name="dynamic_contract_comparison_field_2_id"
+                                />
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </xpath>
+        </field>
+    </record>
+
+</odoo>
