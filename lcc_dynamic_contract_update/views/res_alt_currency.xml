@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+
+    <record id="res_alt_currency_view_form_dynamic_contract" model="ir.ui.view">
+        <field name="name">res.alt.currency.view.form.dynamic.contract</field>
+        <field name="model">res.alt.currency</field>
+        <field
+            name="inherit_id"
+            ref="lcc_lokavaluto_app_connection.res_alt_currency_view_form"
+        />
+        <field name="arch" type="xml">
+            <xpath expr="//group[@name='options']" position="inside">
+                <field name="under_donation_product_id" />
+                <field name="over_donation_product_id" />
+            </xpath>
+        </field>
+    </record>
+
+</odoo>
