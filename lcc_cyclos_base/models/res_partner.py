@@ -8,6 +8,8 @@ import requests
 from odoo import _, models
 from odoo.exceptions import UserError
 
+from .cyclos_user_field import dump_cyclos_values
+
 _logger = logging.getLogger(__name__)
 
 ## Length of the temporary password given to a new Cyclos user: the
@@ -202,6 +204,7 @@ class ResPartner(models.Model):
                         "name": "cyclos:{}".format(data.get("user")["id"]),
                         "type": "cyclos",
                         "cyclos_create_response": res.text,
+                        "cyclos_user_values_sent": dump_cyclos_values(values),
                     },
                 )
                 wallet.sudo().write(

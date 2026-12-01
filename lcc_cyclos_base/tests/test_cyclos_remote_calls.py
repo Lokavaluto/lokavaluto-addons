@@ -211,6 +211,24 @@ class TestCyclosRemoteCalls(TransactionComponentCase):
                 self.assertFalse(cyclos.called)
                 self.assertEqual(self.env["mail.mail"].search_count([]), mails)
 
+    def test_portal_cannot_read_other_wallet_sync_values(self):
+        portal = self._user("caller", "base.group_portal")
+        _holder, wallet = self._member("holder", "777")
+        fields = [
+            "cyclos_user_values",
+            "cyclos_user_values_error",
+            "cyclos_user_values_sent",
+            "cyclos_user_values_refused",
+            "cyclos_user_sync_error",
+        ]
+        self.assertEqual(self._remote_call(portal, wallet, "read", ["id"])[0]["id"], wallet.id)
+        for field in fields:
+            with self.subTest(field=field, path="rpc"), self.assertRaises(AccessError):
+                self._remote_call(portal, wallet, "read", [field])
+            with self.subTest(field=field, path="read"), self.assertRaises(AccessError):
+                wallet.with_user(portal).read([field])
+        self.assertFalse(set(fields) & wallet.with_user(portal).read()[0].keys())
+
     ## What still calls Cyclos
 
     def test_wallet_manager_uses_wallet_form_buttons(self):
