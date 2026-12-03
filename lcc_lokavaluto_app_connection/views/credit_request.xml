@@ -46,6 +46,7 @@
                     <field name="state" widget="statusbar" />
                 </header>
                 <sheet>
+                    <field name="has_recorded_payment" invisible="1" />
 		  <widget name="web_ribbon" title="Open"
 			  bg_color="bg-info"
 			  attrs="{'invisible': [('state', '!=', 'open')]}"/>
@@ -58,17 +59,26 @@
 		  <widget name="web_ribbon" title="Error"
 			  bg_color="bg-danger"
 			  attrs="{'invisible': [('state', '!=', 'error')]}"/>
+                    <div class="alert alert-info" role="alert"
+                        attrs="{'invisible': [('has_recorded_payment', '=', False)]}">
+                        A payment has been recorded for this credit request.
+                        Its amount and wallet can no longer be modified.
+                    </div>
                     <group name="content" string="Content">
                         <field name="partner_id" />
-                        <field name="wallet_id" />
+                        <field name="wallet_id"
+                            attrs="{'readonly': [('has_recorded_payment', '=', True)]}" />
 			<field name="alt_currency_id" readonly="True"/>
-                        <field name="amount" />
+                        <field name="amount"
+                            attrs="{'readonly': [('has_recorded_payment', '=', True)]}" />
                         <field name="create_date" />
                         <field name="requester_id" readonly="True" />
                     </group>
                     <group name="documents" string="Linked documents">
-                        <field name="invoice_id" />
-                        <field name="order_id" />
+                        <field name="invoice_id"
+                            attrs="{'readonly': [('has_recorded_payment', '=', True)]}" />
+                        <field name="order_id"
+                            attrs="{'readonly': [('has_recorded_payment', '=', True)]}" />
                     </group>
                     <group name="response" string="Response"
                         attrs="{'invisible': [('state','in',['open','pending'])]}">
