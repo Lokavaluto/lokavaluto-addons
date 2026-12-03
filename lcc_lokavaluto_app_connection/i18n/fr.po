@@ -1375,3 +1375,39 @@ msgstr "La création de demandes de paiement n'est PAS autorisée sur ce portefe
 #: model_terms:ir.ui.view,arch_db:lcc_lokavaluto_app_connection.payment_request_allowed_rule_view_search
 msgid "Search payment request allowed rules"
 msgstr "Chercher les règles d'autorisation de demande de paiement"
+
+#. module: lcc_lokavaluto_app_connection
+#: model:ir.model.fields,help:lcc_lokavaluto_app_connection.field_credit_request__has_recorded_payment
+msgid "A payment has been recorded for the linked sale order or invoice."
+msgstr "Un paiement a été enregistré pour la commande ou la facture liée."
+
+#. module: lcc_lokavaluto_app_connection
+#: model_terms:ir.ui.view,arch_db:lcc_lokavaluto_app_connection.credit_request_view_form
+msgid ""
+"A payment has been recorded for this credit request.\n"
+"                        Its amount and wallet can no longer be modified."
+msgstr ""
+"Un paiement a été enregistré pour cette demande de crédit.\n"
+"                        Son montant et son portefeuille ne peuvent plus être modifiés."
+
+#. module: lcc_lokavaluto_app_connection
+#. odoo-python
+#: code:addons/lcc_lokavaluto_app_connection/models/credit_request.py:0
+#, python-format
+msgid ""
+"This credit request cannot be deleted because a payment has been recorded in"
+" Odoo."
+msgstr ""
+"Cette demande de crédit ne peut pas être supprimée car un paiement a été "
+"enregistré dans Odoo."
+
+#. module: lcc_lokavaluto_app_connection
+#. odoo-python
+#: code:addons/lcc_lokavaluto_app_connection/models/credit_request.py:0
+#, python-format
+msgid ""
+"This credit request cannot be modified because a payment has been recorded "
+"in Odoo (blocked fields: %s)."
+msgstr ""
+"Cette demande de crédit ne peut pas être modifiée car un paiement a été "
+"enregistré dans Odoo (champs bloqués : %s)."

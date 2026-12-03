@@ -1,11 +1,38 @@
 import logging
 
-from odoo import api, fields, models
+from odoo import _, api, fields, models
 from odoo.exceptions import UserError
 
 from ..tools import after_commit
 
 _logger = logging.getLogger(__name__)
+
+# States of ``payment.transaction`` that mean a payment is actually recorded
+# in Odoo. ``authorized`` means the funds are reserved; ``done`` means they
+# are captured.
+RECORDED_PAYMENT_STATES = frozenset({"authorized", "done"})
+
+# TODO: also treat ``pending`` as a recorded payment once a dedicated
+# cancellation flow exists for pending transactions. Until then, allowing
+# deletion keeps the "cancel an unpaid top-up" flow usable.
+
+# Core business fields that must not be changed once a payment is recorded.
+# Fields added by other modules are intentionally not listed here so that
+# their writes remain allowed by default.
+PAYMENT_LOCKED_FIELDS = frozenset(
+    {
+        "amount",
+        "wallet_id",
+        "order_id",
+        "requester_id",
+        "limit_credit_aggregation",
+        "max_credit_amount",
+    }
+)
+
+# Context key used by the internal credit process to update the credited
+# amount after a payment.
+CREDIT_RESULT_CONTEXT = "credit_request_credit_result"
 
 
 class CreditRequest(models.Model):
@@ -60,6 +87,78 @@ class CreditRequest(models.Model):
 
     requester_id = fields.Many2one("res.partner", string="Requester", tracking=True)
 
+    has_recorded_payment = fields.Boolean(
+        compute="_compute_has_recorded_payment",
+        store=False,
+        help="A payment has been recorded for the linked sale order or invoice.",
+    )
+
+    @api.depends(
+        "order_id.transaction_ids.state",
+        "invoice_id.transaction_ids.state",
+    )
+    def _compute_has_recorded_payment(self):
+        """Compute whether a recorded payment locks this request."""
+        for request in self:
+            request.has_recorded_payment = request._has_recorded_payment()
+
+    def _has_recorded_payment(self) -> bool:
+        """Return whether a payment is recorded for this credit request.
+
+        A payment is considered recorded when a transaction linked to the
+        request's sale order or invoice is in ``authorized`` or ``done``
+        state. The states of the sale order and invoice are intentionally
+        ignored: they may be stale or not yet committed when the payment is
+        processed.
+
+        :return: True if at least one recorded payment exists.
+        :rtype: bool
+        """
+        self.ensure_one()
+        transactions = self.env["payment.transaction"].sudo()
+        if self.order_id:
+            transactions |= self.order_id.sudo().transaction_ids
+        if self.invoice_id:
+            transactions |= self.invoice_id.sudo().transaction_ids
+        transactions = transactions.sudo()
+        return bool(
+            transactions.filtered(
+                lambda transaction: transaction.state in RECORDED_PAYMENT_STATES
+            )
+        )
+
+    def _check_can_be_modified(self, vals=None) -> None:
+        """Refuse mutation or deletion when a payment is recorded.
+
+        :param dict or None vals: values about to be written, or ``None``
+            when the request is about to be deleted.
+        :raises UserError: if a payment is recorded and the operation is not
+            an allowed lifecycle write.
+        """
+        for request in self:
+            if not request._has_recorded_payment():
+                continue
+
+            if vals is None:
+                raise UserError(
+                    _(
+                        "This credit request cannot be deleted because a payment "
+                        "has been recorded in Odoo."
+                    )
+                )
+
+            locked_fields = set(vals) & PAYMENT_LOCKED_FIELDS
+            if self.env.context.get(CREDIT_RESULT_CONTEXT):
+                locked_fields.discard("amount")
+            if locked_fields:
+                raise UserError(
+                    _(
+                        "This credit request cannot be modified because a payment "
+                        "has been recorded in Odoo (blocked fields: %s).",
+                        ", ".join(sorted(locked_fields)),
+                    )
+                )
+
     @api.model
     def create(self, vals):
         if vals.get("amount", 0) == 0.0:
@@ -88,9 +187,15 @@ class CreditRequest(models.Model):
         return res
 
     def write(self, vals):
+        """Update requests, refusing business changes once paid.
+
+        :param dict vals: values to write.
+        :raises UserError: if a recorded payment locks a changed field.
+        """
         if any(request.state == "done" for request in self):
             msg = "You can't modify a done credit request."
             raise UserError(msg)
+        self._check_can_be_modified(vals)
         if "amount" in vals and vals["amount"] > 2**46 - 1:
             ## amount field is declared as a float in postgresql it is a double precision
             ## which can store values up to 2**53 - 1, but we need precision on the decimal part
@@ -117,6 +222,11 @@ class CreditRequest(models.Model):
                 request.sudo().credit_wallet()
 
     def unlink(self):
+        """Delete requests, refusing deletion once a payment is recorded.
+
+        :raises UserError: if a recorded payment locks any request.
+        """
+        self._check_can_be_modified()
         for request in self:
             if request.state == "pending" or (
                 request.invoice_id and request.invoice_id.state != "draft"
@@ -245,7 +355,7 @@ class CreditRequest(models.Model):
                         "Error defining amount to credit",
                     ),
                 }
-            record.write(vals)
+            record.with_context(**{CREDIT_RESULT_CONTEXT: True}).write(vals)
 
     def validate(self) -> None:
         """Function to use when another software is in charge of the top up process,
