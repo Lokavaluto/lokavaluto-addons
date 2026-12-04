@@ -7,3 +7,4 @@ from . import test_credit_request
 from . import test_comchain_services
 from . import test_comchain_permissions
 from . import test_comchain_recipient_services
+from . import test_technical_wallet_access

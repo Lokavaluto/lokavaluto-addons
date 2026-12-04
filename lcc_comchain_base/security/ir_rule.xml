@@ -11,4 +11,28 @@
             <field name="perm_write" eval="True"/>
         </record>
     </data>
+    <data>
+        <!--
+            Technical wallets (Safe Wallet, Odoo Wallet) hold the keys and
+            the password Odoo uses to move the currency: only Settings
+            administrators and wallet full managers (who validate credit
+            requests) may read them.  Global rule: it restricts every
+            other user, internal ones included.
+        -->
+        <record model="ir.rule" id="res_partner_backend_technical_wallet_rule">
+            <field name="name">res_partner_backend: technical wallets readable by admins and wallet full managers only</field>
+            <field name="model_id" ref="lcc_lokavaluto_app_connection.model_res_partner_backend"/>
+            <field name="domain_force">[(1, '=', 1)] if (
+                user.has_group('base.group_system')
+                or user.has_group('lcc_lokavaluto_app_connection.group_wallet_full_manager')
+            ) else [
+                ('partner_id.safe_wallet_alt_currency_ids', '=', False),
+                ('partner_id.odoo_wallet_alt_currency_ids', '=', False),
+            ]</field>
+            <field name="perm_read" eval="True"/>
+            <field name="perm_write" eval="False"/>
+            <field name="perm_create" eval="False"/>
+            <field name="perm_unlink" eval="False"/>
+        </record>
+    </data>
 </odoo>
