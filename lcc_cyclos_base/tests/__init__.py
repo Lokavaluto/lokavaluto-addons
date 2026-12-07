@@ -4,3 +4,4 @@ from . import test_cyclos_contact
 from . import test_portal_partner_access
 from . import test_cyclos_credentials_access
 from . import test_cyclos_remote_calls
+from . import test_cyclos_wallet_archive
