@@ -98,6 +98,34 @@ class TestAdminWallets(ComchainTestCase):
             self._call("credit-request", "validate", SimpleNamespace(
                 ids=[self.credit.id], transaction_hash="0x123"))
 
+    def _fail_credit(self, error_message="No Odoo wallet."):
+        """Leave the credit request as a failed automatic credit does."""
+        self.credit.write({"state": "error", "error_message": error_message})
+
+    def _in_error(self):
+        return self._call("credit-request", "in_error")
+
+    def test_in_error_lists_failed_credits_with_their_reason(self):
+        self.assertEqual(self._in_error(), [])
+        self._fail_credit()
+        self.assertEqual(self._call("credit-request", "pending"), [])
+        rows = self._in_error()
+        self.assertEqual(
+            [(row["credit_id"], row["state"], row["error_message"]) for row in rows],
+            [(self.credit.id, "error", "No Odoo wallet.")],
+        )
+
+    def test_in_error_refuses_other_currencies_and_callers(self):
+        self._fail_credit()
+        other = self.comchain_currency.copy({"ident": "other", "name": "Other"})
+        wallet = self._make_comchain_wallet(self.beneficiary.user, addr="0xc", alt_currency_id=other.id)
+        self.env["credit.request"].create({
+            "wallet_id": wallet.id, "amount": 5, "state": "error", "no_order": True})
+        self.assertEqual([row["credit_id"] for row in self._in_error()], [self.credit.id])
+        personal = SimpleNamespace(user=self.admin.user, user_uri=self._user_uri("0xaa"))
+        with self.assertRaises(AccessDenied):
+            self._call("credit-request", "in_error", caller=personal)
+
     def test_discard_targets_pending_wallet_only(self):
         self._call("wallet", "discard", self.pending_wallet.ident)
         self.assertFalse(self.pending_wallet.active)
