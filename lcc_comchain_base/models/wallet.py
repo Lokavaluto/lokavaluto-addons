@@ -15,6 +15,12 @@ from odoo.exceptions import MissingError
 pyc3l = Pyc3l()
 _logger = logging.getLogger(__name__)
 
+## Besides its owner, who may read a wallet's encrypted keystore and
+## message key.  Same groups as the technical wallets record rule.
+KEYSTORE_GROUPS = (
+    "base.group_system,lcc_lokavaluto_app_connection.group_wallet_full_manager"
+)
+
 
 class ResPartnerBackend(models.Model):
     """Add backend commom property for local currency"""
@@ -22,7 +28,8 @@ class ResPartnerBackend(models.Model):
     _inherit = "res.partner.backend"
 
     comchain_id = fields.Char(string="Address", tracking=True)
-    comchain_wallet = fields.Text(string="Crypted json wallet", tracking=True)
+    ## Not tracked: the chatter history would keep a copy of each keystore.
+    comchain_wallet = fields.Text(string="Crypted json wallet", groups=KEYSTORE_GROUPS)
     comchain_status = fields.Char(string="Comchain Status", tracking=True)
     comchain_type = fields.Selection(
         [
@@ -37,7 +44,7 @@ class ResPartnerBackend(models.Model):
     )
     comchain_credit_min = fields.Float(string="Min Credit limit", tracking=True)
     comchain_credit_max = fields.Float(string="Max Credit limit", tracking=True)
-    comchain_message_key = fields.Char(string="Message keys", tracking=True)
+    comchain_message_key = fields.Char(string="Message keys", groups=KEYSTORE_GROUPS)
     comchain_wallet_pwd = fields.Char(string="Wallet Password")
 
     @property
@@ -123,20 +130,38 @@ class ResPartnerBackend(models.Model):
             vals["ident"] = vals.get("comchain_id")
         return super(ResPartnerBackend, self).write(vals)
 
+    def _can_read_comchain_keys(self):
+        """Whether the current user may receive this wallet's keys."""
+        self.ensure_one()
+        return (
+            self.env.su
+            or self.partner_id == self.env.user.partner_id
+            or self.user_has_groups(KEYSTORE_GROUPS)
+        )
+
     def get_wallet_json_data(self):
         """Returns normalized wallet data in JSON
 
         By default, and if no wallet in self, only return alt_currency json data.
         Need to be overrided by financial backend add-ons.
 
+        The keystore and message key are only included for the wallet's
+        owner and for ``KEYSTORE_GROUPS``: wallet administrators of the
+        currency get the account data of other wallets without them.
         """
         data = super().get_wallet_json_data()
 
-        if self.comchain_wallet_parsed:
+        keystore = self.sudo().comchain_wallet_parsed
+        if keystore:
+            keys = {}
+            if self._can_read_comchain_keys():
+                keys = {
+                    "wallet": keystore,
+                    "message_key": self.sudo().comchain_message_key,
+                }
             data["accounts"].append(
                 {
-                    "wallet": self.comchain_wallet_parsed,
-                    "message_key": self.comchain_message_key,
+                    **keys,
                     "active": self.status == "active",
                     "status": self.status,
                     "is_topup_allowed": self.is_topup_allowed,
@@ -281,7 +306,9 @@ class ResPartnerBackend(models.Model):
         if self.type != "comchain":
             return res
 
-        wallet = pyc3l.Wallet.from_json(self.comchain_wallet)
+        ## The balance is public: whoever triggers a credit request may
+        ## read it, the keystore only gives the address.
+        wallet = pyc3l.Wallet.from_json(self.sudo().comchain_wallet)
         try:
             balance = wallet.nantBalance
         except Exception as e:
@@ -303,7 +330,9 @@ class ResPartnerBackend(models.Model):
             raise MissingError("Transaction impossible - Wallet password missing")
 
         # Get Comchain wallet
-        comchain_wallet = pyc3l.Wallet.from_json(self.comchain_wallet)
+        ## Reading the password above already requires access to the
+        ## technical wallet.
+        comchain_wallet = pyc3l.Wallet.from_json(self.sudo().comchain_wallet)
 
         # Unlock wallet before sending a transaction
         comchain_wallet.unlock(self.comchain_wallet_pwd)

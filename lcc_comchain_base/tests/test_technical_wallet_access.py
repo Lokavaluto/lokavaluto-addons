@@ -183,9 +183,8 @@ class TestTechnicalWalletAccess(ComchainTestCase):
 
     def test_ordinary_wallets_stay_readable(self):
         member_wallet = self.member.wallet
-        own = member_wallet.with_user(self.member.user).read(["comchain_wallet"])
-        self.assertEqual(own[0]["comchain_wallet"], '"member json"')
-        for user in (self.portal, self.internal, self.accounts_manager):
+        ## Members get their own keystore from the API (``backend_credentials``).
+        for user in (self.member.user, self.portal, self.internal, self.accounts_manager):
             with self.subTest(user=user.login):
                 self.assertEqual(
                     member_wallet.with_user(user).read(["ident"])[0]["ident"],
