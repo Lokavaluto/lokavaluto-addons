@@ -130,7 +130,9 @@ class ResPartnerBackend(models.Model):
         """
         if not addresses:
             return {}
-        wallets = self.with_context(active_test=False).search(
+        ## Portal users cannot read other members' partners: search as
+        ## superuser, only the partner id and public name are returned.
+        wallets = self.sudo().with_context(active_test=False).search(
             [
                 ("active", "=", False),
                 ("type", "=", wallet_type),

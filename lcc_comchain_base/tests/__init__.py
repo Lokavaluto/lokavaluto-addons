@@ -8,3 +8,4 @@ from . import test_comchain_services
 from . import test_comchain_permissions
 from . import test_comchain_recipient_services
 from . import test_technical_wallet_access
+from . import test_portal_partner_access

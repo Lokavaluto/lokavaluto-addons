@@ -257,9 +257,25 @@ class PartnerService(Component):
         [(["/<int:rpid>/get", "/<int:rpid>"], "GET")],
     )
     def get(self, rpid):
-        """Return profile information."""
-        partners = self.env["res.partner"].search(
-            [("active", "=", True), ("id", "=", rpid or self.env.user.partner_id.id)],
+        """Return profile information.
+
+        Portal users cannot read other members' partners: the lookup runs
+        as superuser, restricted to the caller and to wallet owners, and
+        only returns public profile data.
+        """
+        own_partner_id = self.env.user.partner_id.id
+        partners = (
+            self.env["res.partner"]
+            .sudo()
+            .search(
+                [
+                    ("active", "=", True),
+                    ("id", "=", rpid or own_partner_id),
+                    "|",
+                    ("id", "=", own_partner_id),
+                    ("lcc_backend_ids", "!=", False),
+                ],
+            )
         )
         if len(partners) == 0:
             msg = "No partner found - please check your request"
@@ -335,7 +351,9 @@ class PartnerService(Component):
             ("partner_id.is_main_profile", "=", True),  # only main profiles
         ]
         try:
-            recipients = self.env["res.partner.backend"].search(
+            ## Portal users cannot read other members' partners: search as
+            ## superuser, the result only exposes public profile data.
+            recipients = self.env["res.partner.backend"].sudo().search(
                 [
                     ("partner_id.id", "=", recipient_id),
                     ("name", "=", request.params["data"]["rpb"]),

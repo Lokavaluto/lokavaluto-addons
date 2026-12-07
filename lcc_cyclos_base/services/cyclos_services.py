@@ -64,7 +64,9 @@ class CyclosService(Component):
     def contact(self, params):
         """Resolve public names for active and archived cyclos wallets."""
 
-        partner = self.env["res.partner"]
+        ## Portal users cannot read other members' partners: search as
+        ## superuser, only the partner id and public name are returned.
+        partner = self.env["res.partner"].sudo()
         partner_ids = partner.search(
             [("lcc_backend_ids.cyclos_id", "in", params.addresses)]
         )

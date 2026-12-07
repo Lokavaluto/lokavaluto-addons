@@ -26,8 +26,11 @@ class WalletRestrictionRule(models.Model):
 
     @api.depends("recipient_wallet_domain")
     def _compute_recipients_matched_by_rule(self):
+        ## The administrator's domain may filter on the recipients' partners,
+        ## which portal users cannot read: evaluate it as superuser.
+        Wallet = self.env["res.partner.backend"].sudo()
         for rule in self:
-            rule.recipients_matched_by_rule = self.env["res.partner.backend"].search(
+            rule.recipients_matched_by_rule = Wallet.search(
                 safe_eval(rule.recipient_wallet_domain)
             )
 
