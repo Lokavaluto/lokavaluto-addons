@@ -1,7 +1,7 @@
 from unittest.mock import MagicMock, patch
 
 from odoo import Command
-from odoo.exceptions import AccessDenied, MissingError
+from odoo.exceptions import MissingError
 
 import odoo.addons.lcc_lokavaluto_app_connection.services as svc
 from odoo.addons.component.tests.common import TransactionComponentCase
@@ -11,9 +11,8 @@ class TestCyclosWalletArchive(TransactionComponentCase):
     """A Cyclos member cannot archive another member's wallet through
     ``POST /wallet/<ident>/archive``.
 
-    The endpoint has no action gate, and the Cyclos ``_archive_wallet``
-    checks no permission before writing as superuser: the attack is
-    stopped by another boundary, which depends on the installed modules.
+    Archiving Cyclos wallets through the API is not implemented: it has
+    no Cyclos permission model yet, and the endpoint has no action gate.
     """
 
     def setUp(self):
@@ -79,16 +78,11 @@ class TestCyclosWalletArchive(TransactionComponentCase):
 
         if self._module_installed("lcc_comchain_base"):
             ## lcc_comchain_base authenticates every caller, Cyclos ones
-            ## included, and its ``_archive_wallet`` requires comchain
-            ## permissions, which a Cyclos wallet never has.
-            with self.assertLogs(
-                "odoo.addons.lcc_comchain_base.services.wallet_services", "WARNING"
-            ) as logs, self.assertRaises(AccessDenied):
+            ## included: the request reaches the Cyclos ``_archive_wallet``.
+            with self.assertRaisesRegex(
+                NotImplementedError, "archive is not implemented for cyclos"
+            ):
                 self._archive_as(mallory, "666", "777")
-            self.assertIn(
-                "archive denied: caller lacks set_property/set_admin",
-                "\n".join(logs.output),
-            )
         else:
             ## Without it, no backend identifies a Cyclos caller's currency.
             with self.assertRaisesRegex(MissingError, "No backend configured"):

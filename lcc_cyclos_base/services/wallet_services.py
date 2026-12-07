@@ -15,7 +15,11 @@ class WalletService(Component):
         super()._update_wallet(wallet, vals)
 
     def _archive_wallet(self, wallet):
-        """Archive a cyclos wallet by setting cyclos_status."""
+        """Archive not implemented for cyclos backends.
+
+        Archiving needs a Cyclos permission model, which does not exist
+        yet, to decide who may archive which wallet.
+        """
         if wallet.type == "cyclos":
-            wallet.sudo().cyclos_status = "inactive"
+            raise NotImplementedError("archive is not implemented for cyclos backends")
         super()._archive_wallet(wallet)
