@@ -1,6 +1,9 @@
 # Copyright 2020 Lokavaluto ()
 # License AGPL-3.0 or later (http://www.gnu.org/licenses/agpl).
-from odoo import http
+import math
+
+from odoo import _, http
+from odoo.exceptions import UserError
 from odoo.http import request
 from odoo.addons.portal.controllers.portal import CustomerPortal
 
@@ -129,6 +132,41 @@ class PortalPrivateRegistration(CustomerPortal):
                 values[field] = int(values[field])
         return values
 
+    def _get_subscribed_product(self, product_id):
+        """Return the private membership product chosen in the form."""
+        try:
+            product_id = int(product_id)
+        except (TypeError, ValueError):
+            raise UserError(_("Please choose a membership product."))
+        product = self.get_private_membership_products().filtered(
+            lambda p: p.id == product_id
+        )
+        if not product:
+            raise UserError(
+                _("This product is not available for private membership.")
+            )
+        return product
+
+    def _get_membership_amount(self, product, amount):
+        """Return the membership price: the product's one or, when the
+        product has a free amount, the amount of the form if not lower."""
+        if not product.dynamic_price or not amount:
+            return product.list_price
+        try:
+            amount = float(amount)
+        except ValueError:
+            amount = math.nan
+        if not math.isfinite(amount):
+            raise UserError(_("The membership amount is not a number."))
+        if not amount:
+            return product.list_price
+        if amount < product.list_price:
+            raise UserError(
+                _("The membership amount cannot be lower than %.2f.")
+                % product.list_price
+            )
+        return amount
+
     @http.route(
         ["/membership/subscribe_member"],
         type="http",
@@ -136,6 +174,13 @@ class PortalPrivateRegistration(CustomerPortal):
         website=True,
     )
     def membership_subscription(self, **kwargs):
+        ## The product and the amount come from the form: check them before
+        ## writing anything.
+        product = self._get_subscribed_product(kwargs.get("product_id"))
+        total_membership = self._get_membership_amount(
+            product, kwargs.get("total_membership")
+        )
+
         # Update the partner data
         main_partner = request.env.user.partner_id
         values = self._compute_private_form_data(kwargs)
@@ -145,15 +190,7 @@ class PortalPrivateRegistration(CustomerPortal):
         sale_order = request.website.sale_get_order(force_create=True)
         sale_order.company_id = main_partner.company_id.id
         sale_order.team_id = request.env["crm.team"].browse(int(values["team_id"]))
-        values = {}
-        product = (
-            request.env["product.template"].sudo().browse(int(kwargs.get("product_id")))
+        sale_order.sudo()._create_membership(
+            {"member_product_id": product.id, "total_membership": total_membership}
         )
-        values["member_product_id"] = product.id
-        if product.dynamic_price and float(kwargs.get("total_membership", False)):
-            values["total_membership"] = float(kwargs.get("total_membership"))
-        else:
-            values["total_membership"] = product.list_price
-        values["order_id"] = sale_order.id
-        sale_order.sudo().create_membership(values)
         return request.redirect("/shop/cart")

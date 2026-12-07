@@ -955,3 +955,27 @@ msgstr "ex: John"
 msgid "e.g. https://www.odoo.com"
 msgstr "e.x. https://www.odoo.com"
 
+
+#. module: lcc_members_portal
+#: code:addons/lcc_members_portal/controllers/portal_private_registration.py:0
+#, python-format
+msgid "Please choose a membership product."
+msgstr "Merci de choisir un produit d'adhésion."
+
+#. module: lcc_members_portal
+#: code:addons/lcc_members_portal/controllers/portal_private_registration.py:0
+#, python-format
+msgid "This product is not available for private membership."
+msgstr "Ce produit n'est pas proposé pour l'adhésion des particuliers."
+
+#. module: lcc_members_portal
+#: code:addons/lcc_members_portal/controllers/portal_private_registration.py:0
+#, python-format
+msgid "The membership amount is not a number."
+msgstr "Le montant de l'adhésion n'est pas un nombre."
+
+#. module: lcc_members_portal
+#: code:addons/lcc_members_portal/controllers/portal_private_registration.py:0
+#, python-format
+msgid "The membership amount cannot be lower than %.2f."
+msgstr "Le montant de l'adhésion ne peut pas être inférieur à %.2f."

@@ -1,12 +1,26 @@
-from odoo import models, api, _
+from odoo import models, _
 from odoo.exceptions import UserError
 
 
 class SaleOrder(models.Model):
     _inherit = "sale.order"
 
-    @api.model
-    def create_membership(self, vals):
+    def _create_membership(self, vals):
+        """Add a membership line to this order.
+
+        Private on purpose: the line is created as superuser, at the price
+        given.  Only the registration flows call it, on the order they
+        chose, with a product and a price they checked.
+
+        ``vals`` holds ``member_product_id`` (product template id) and
+        ``total_membership`` (unit price).
+        """
+        self.ensure_one()
+        if vals.get("order_id", self.id) != self.id:
+            raise ValueError(
+                "The membership line goes on the order %s, not on order %s"
+                % (self.id, vals["order_id"])
+            )
         product_context = dict(self.env.context)
         product_context.setdefault("lang", self.sudo().partner_id.lang)
         SaleOrderLineSudo = (
@@ -30,7 +44,7 @@ class SaleOrder(models.Model):
         values = {
             "product_id": product_id,
             "product_uom_qty": 1,
-            "order_id": vals.get("order_id"),
+            "order_id": self.id,
             "product_uom": product.uom_id.id,
             "price_unit": vals.get("total_membership"),
         }

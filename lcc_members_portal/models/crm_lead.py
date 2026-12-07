@@ -177,7 +177,6 @@ class Lead(models.Model):
         values = {
             "member_product_id": self.membership_product_id.id,
             "total_membership": self.total_membership,
-            "order_id": sale_order.id,
         }
         return values
 
@@ -185,7 +184,7 @@ class Lead(models.Model):
         values = self._get_sale_order_values(partner)
         sale_order = self.env["sale.order"].create(values)
         values = self._get_membership_values(sale_order)
-        sale_order.sudo().create_membership(values)
+        sale_order.sudo()._create_membership(values)
         sale_order.sudo().action_confirm()
         invoice = sale_order.sudo()._create_invoices()[0]
         invoice.action_post()
