@@ -142,5 +142,7 @@ class WalletService(Component):
         """Return auth context for a target wallet on the caller's currency."""
         wallet_ident = unquote(wallet_ident)
         target = self._resolve_target_wallet(wallet_ident)
-        auth = target.get_auth_context()
+        ## Past the gate: the owner's rights are read as superuser, wallet
+        ## admins may be portal users.
+        auth = target.sudo().get_auth_context()
         return sorted(auth.get("comchain_perms", ()))

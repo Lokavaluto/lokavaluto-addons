@@ -4,6 +4,7 @@ from odoo import Command
 from odoo.exceptions import AccessError
 
 import odoo.addons.lcc_lokavaluto_app_connection.services as svc
+from odoo.addons.lcc_lokavaluto_app_connection.tests.common import as_new_request
 
 from .common import ComchainTestCase
 
@@ -39,11 +40,13 @@ class TestWalletKeystoreAccess(ComchainTestCase):
         )
 
     def _backend_credentials(self, user):
+        as_new_request(self.env)
         collection = self.env["lokavaluto.private.services"].with_user(user).browse(1)
         with collection.work_on("res.partner.backend") as work:
             return work.component(usage="partner").backend_credentials()
 
     def _wallet_get(self, caller, wallet_ident):
+        as_new_request(self.env)
         service = self._get_wallet_service(caller.user)
         with patch.object(svc, "request", self._mock_request(caller, "wallet/0")):
             return service.get(wallet_ident)
@@ -60,6 +63,7 @@ class TestWalletKeystoreAccess(ComchainTestCase):
                 "lcc_lokavaluto_app_connection.group_wallet_accounts_manager",
             ),
         }
+        as_new_request(self.env)
         for label, user in users.items():
             wallet = alice.wallet.with_user(user)
             for field in SECRET_FIELDS:
@@ -106,6 +110,7 @@ class TestWalletKeystoreAccess(ComchainTestCase):
         """Credit requests read the balance whoever triggers them."""
         alice = self._member("alice", "0xa11ce")
         bob = self._member("bob", "0xb0b")
+        as_new_request(self.env)
         with patch("odoo.addons.lcc_comchain_base.models.wallet.pyc3l") as pyc3l:
             from_json = pyc3l.Wallet.from_json
             from_json.return_value.nantBalance = 42

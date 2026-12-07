@@ -303,6 +303,10 @@ class ResPartnerBackend(models.Model):
         return None
 
     def _compute_is_reconversion_allowed(self):
+        ## A rule tells what a wallet may do, whoever asks: its domain may
+        ## filter on the owner, whom other portal users cannot read, so it
+        ## is evaluated as superuser.  Same for the two computes below.
+        Wallet = self.sudo()
         all_rules = self.env["reconversion.rule"].search(
             [("active", "=", True)], order="sequence"
         )
@@ -310,7 +314,7 @@ class ResPartnerBackend(models.Model):
             # By default, reconversion is NOT allowed
             record.is_reconversion_allowed = False
             for rule in all_rules:
-                if self.search(
+                if Wallet.search(
                     safe_eval(rule.wallet_domain or "[]") + [("id", "=", record.id)]
                 ):
                     record.is_reconversion_allowed = rule.is_reconversion_allowed
@@ -318,6 +322,7 @@ class ResPartnerBackend(models.Model):
                     break
 
     def _compute_is_topup_allowed(self):
+        Wallet = self.sudo()
         all_rules = self.env["topup.rule"].search(
             [("active", "=", True)], order="sequence"
         )
@@ -325,7 +330,7 @@ class ResPartnerBackend(models.Model):
             # By default, topup is allowed
             record.is_topup_allowed = True
             for rule in all_rules:
-                if self.search(
+                if Wallet.search(
                     safe_eval(rule.wallet_domain or "[]") + [("id", "=", record.id)]
                 ):
                     record.is_topup_allowed = rule.is_topup_allowed
@@ -333,6 +338,7 @@ class ResPartnerBackend(models.Model):
                     break
 
     def _compute_is_payment_request_allowed(self):
+        Wallet = self.sudo()
         all_rules = self.env["payment.request.allowed.rule"].search(
             [("active", "=", True)], order="sequence"
         )
@@ -340,7 +346,7 @@ class ResPartnerBackend(models.Model):
             # By default, payment request is NOT allowed
             record.is_payment_request_allowed = False
             for rule in all_rules:
-                if self.search(
+                if Wallet.search(
                     safe_eval(rule.wallet_domain or "[]") + [("id", "=", record.id)]
                 ):
                     record.is_payment_request_allowed = (

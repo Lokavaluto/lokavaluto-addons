@@ -4,6 +4,7 @@ from odoo import Command
 from odoo.exceptions import AccessError
 
 from odoo.addons.component.tests.common import TransactionComponentCase
+from odoo.addons.lcc_lokavaluto_app_connection.tests.common import as_new_request
 
 CREDENTIAL_FIELDS = [
     "cyclos_server_login",
@@ -58,7 +59,9 @@ class TestCyclosCredentialsAccess(TransactionComponentCase):
         }
 
     def test_restricted_users_cannot_read_credentials(self):
-        for label, user in self._restricted_users().items():
+        restricted_users = self._restricted_users()
+        as_new_request(self.env)
+        for label, user in restricted_users.items():
             currency = self.currency.with_user(user)
             for field in CREDENTIAL_FIELDS:
                 with self.subTest(user=label, field=field):
@@ -77,6 +80,7 @@ class TestCyclosCredentialsAccess(TransactionComponentCase):
     def test_cyclos_call_of_a_portal_user_authenticates(self):
         """Portal flows (login, top-up) still call Cyclos as administrator."""
         portal = self._user("caller", "base.group_portal")
+        as_new_request(self.env)
         with patch(
             "odoo.addons.lcc_cyclos_base.models.res_alt_currency.requests.request"
         ) as request:

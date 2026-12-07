@@ -7,6 +7,7 @@ from odoo.addons.lcc_lokavaluto_app_connection.datamodel.account_info import (
 from odoo.addons.lcc_lokavaluto_app_connection.datamodel.partner_info import (
     PartnerValidateCreditRequest,
 )
+from odoo.addons.lcc_lokavaluto_app_connection.tests.common import as_new_request
 
 from ..datamodel.comchain import (
     ComchainActivateInfo,
@@ -38,6 +39,7 @@ class TestAdminEndpoints(ComchainTestCase):
         return member
 
     def _service(self, member, usage):
+        as_new_request(self.env)
         collection = (
             self.env["lokavaluto.private.services"].with_user(member.user).browse(1)
         )

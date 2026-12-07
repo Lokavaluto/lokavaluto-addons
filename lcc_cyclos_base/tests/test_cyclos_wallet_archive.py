@@ -5,6 +5,7 @@ from odoo.exceptions import MissingError
 
 import odoo.addons.lcc_lokavaluto_app_connection.services as svc
 from odoo.addons.component.tests.common import TransactionComponentCase
+from odoo.addons.lcc_lokavaluto_app_connection.tests.common import as_new_request
 
 
 class TestCyclosWalletArchive(TransactionComponentCase):
@@ -51,6 +52,7 @@ class TestCyclosWalletArchive(TransactionComponentCase):
 
     def _archive_as(self, user, caller_ident, target_ident):
         """Call the endpoint as Monujo does for *user*."""
+        as_new_request(self.env)
         http_request = MagicMock(_common_features=None)
         http_request.httprequest.headers = {
             "X-Lokapi-Caller-User-Uri": (

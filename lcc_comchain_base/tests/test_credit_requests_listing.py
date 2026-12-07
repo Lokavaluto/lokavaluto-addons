@@ -3,6 +3,7 @@ from odoo import Command
 from odoo.addons.lcc_lokavaluto_app_connection.datamodel.partner_info import (
     PartnerCreditRequestsGetParam,
 )
+from odoo.addons.lcc_lokavaluto_app_connection.tests.common import as_new_request
 
 from .common import ComchainTestCase
 
@@ -29,6 +30,7 @@ class TestCreditRequestsListing(ComchainTestCase):
         )
 
     def _list_credit_requests(self, member):
+        as_new_request(self.env)
         collection = (
             self.env["lokavaluto.private.services"].with_user(member.user).browse(1)
         )

@@ -9,6 +9,7 @@ from odoo.service.model import get_public_method
 
 from odoo.addons.component.core import WorkContext
 from odoo.addons.component.tests.common import TransactionComponentCase
+from odoo.addons.lcc_lokavaluto_app_connection.tests.common import as_new_request
 
 REQUESTS = "odoo.addons.lcc_cyclos_base.models.res_alt_currency.requests.request"
 
@@ -84,6 +85,7 @@ class TestCyclosRemoteCalls(TransactionComponentCase):
 
     def _remote_call(self, user, records, method, *args):
         """Call *method* on *records* as ``/web/dataset/call_kw`` does."""
+        as_new_request(self.env)
         model = records.with_user(user).browse()
         get_public_method(model, method)
         return api.call_kw(model, method, [records.ids, *args], {})
@@ -196,6 +198,7 @@ class TestCyclosRemoteCalls(TransactionComponentCase):
         http_request = Mock(
             httprequest=Mock(authorization=Mock(password="member-pw"))
         )
+        as_new_request(self.env)
         with patch(
             "odoo.addons.lcc_cyclos_base.services.auth_services.request", http_request
         ), patch(REQUESTS, side_effect=cyclos_response) as cyclos:

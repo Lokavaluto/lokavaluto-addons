@@ -120,9 +120,11 @@ class WalletService(Component):
 
         ## XXXvlab: it should be the company_id of the alt_currency_id
         company_id = self.env.user.company_id
+        ## The endpoint's gate decides who gets this: read the owner as
+        ## superuser, wallet admins may be portal users.
         return {
             "issuer": contact_info(company_id),
-            "user": contact_info(wallet.partner_id),
+            "user": contact_info(wallet.sudo().partner_id),
         }
 
     # -- Endpoints --
@@ -207,4 +209,6 @@ class WalletService(Component):
         """
         wallet_ident = unquote(wallet_ident)
         target = self._resolve_target_wallet(wallet_ident)
-        return target.get_authorized_actions()
+        ## Past the gate: the owner's rights are read as superuser, wallet
+        ## admins may be portal users.
+        return target.sudo().get_authorized_actions()

@@ -15,6 +15,7 @@ from odoo.addons.lcc_lokavaluto_app_connection.datamodel.payment_request_recurre
     DeletePaymentRequestRecurrentContractsParams,
     ListPaymentRequestRecurrentContractsParams,
 )
+from odoo.addons.lcc_lokavaluto_app_connection.tests.common import as_new_request
 
 from .common import ComchainTestCase
 
@@ -46,6 +47,7 @@ class TestPaymentRequestCallerWallet(ComchainTestCase):
 
     def _call(self, caller, usage, method, datamodel, **params):
         """Call an endpoint as *caller*, with *params* as sent over HTTP."""
+        as_new_request(self.env)
         collection = (
             self.env["lokavaluto.private.services"].with_user(caller.user).browse(1)
         )

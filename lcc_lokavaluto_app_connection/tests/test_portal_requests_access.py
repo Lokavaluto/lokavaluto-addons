@@ -7,6 +7,7 @@ from odoo.tests import tagged
 from odoo.addons.component.tests.common import TransactionComponentCase
 
 from ..datamodel.partner_info import PartnerReconversions, PartnerValidateCreditRequest
+from .common import as_new_request
 
 ## What the API answers when a request is out of the caller's reach.
 REFUSED = (AccessDenied, AccessError, MissingError)
@@ -79,6 +80,7 @@ class TestPortalRequestsAccess(TransactionComponentCase):
         )
 
     def _partner_service(self, user):
+        as_new_request(self.env)
         collection = self.env["lokavaluto.private.services"].with_user(user).browse(1)
         with collection.work_on("res.partner.backend") as work:
             return work.component(usage="partner")
@@ -99,6 +101,7 @@ class TestPortalRequestsAccess(TransactionComponentCase):
             self._debit_request(wallet, "0xa11ce"),
         ]
         attacker = self._signup("mallory")
+        as_new_request(self.env)
         for request in requests:
             with self.subTest(model=request._name):
                 Model = self.env[request._name].with_user(attacker)
@@ -132,6 +135,7 @@ class TestPortalRequestsAccess(TransactionComponentCase):
             ),
             self._debit_request(wallet, "0xa11ce"),
         ]
+        as_new_request(self.env)
         for request in own:
             with self.subTest(model=request._name, wallet=request.wallet_id.ident):
                 rows = request.with_user(alice).read(["amount"])

@@ -175,7 +175,9 @@ class ResPartnerBackend(models.Model):
                 }
             )
 
-        safe_wallet_partner = self.alt_currency_id.safe_wallet_partner_id
+        ## Whoever may reconvert is given the safe wallet's public name and
+        ## address: they are read as superuser, members cannot read them.
+        safe_wallet_partner = self.alt_currency_id.sudo().safe_wallet_partner_id
 
         if safe_wallet_partner and self.is_reconversion_allowed:
             safe_wallet_profile_info = safe_wallet_partner.lcc_profile_info()

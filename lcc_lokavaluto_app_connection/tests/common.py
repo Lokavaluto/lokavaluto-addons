@@ -7,6 +7,18 @@ from odoo.modules.module import get_resource_path
 from ..datamodel.partner_info import PartnerCheckTransaction, PartnerSearchInfo
 
 
+def as_new_request(env):
+    """Forget what the test read or wrote as superuser.
+
+    A test runs in a single transaction: the ORM cache then serves the
+    field values to any user, without checking access rights nor record
+    rules.  A real request starts with an empty cache: call this before
+    acting as a user whose rights are being tested.
+    """
+    env.flush_all()
+    env.invalidate_all()
+
+
 class WalletContactTestMixin:
     """Shared scenarios for backend contact endpoints.
 
@@ -175,6 +187,7 @@ class PortalPartnerAccessTestMixin:
         })
 
     def _partner_service(self, user):
+        as_new_request(self.env)
         collection = (
             self.env["lokavaluto.private.services"].with_user(user).browse(1)
         )
@@ -253,6 +266,7 @@ class PortalPartnerAccessTestMixin:
     def test_portal_cannot_find_nor_read_other_member(self):
         member = self._make_member("Member Alice", "a11ce")
         attacker = self._signup("mallory")
+        as_new_request(self.env)
         Partner = self.env["res.partner"].with_user(attacker)
         for partner in self._member_partners(member):
             with self.subTest(partner=partner.partner_profile.ref):
@@ -263,6 +277,7 @@ class PortalPartnerAccessTestMixin:
     def test_portal_cannot_write_other_member(self):
         member = self._make_member("Member Alice", "a11ce")
         attacker = self._signup("mallory")
+        as_new_request(self.env)
         for partner in self._member_partners(member):
             with self.subTest(partner=partner.partner_profile.ref):
                 with self.assertRaises(AccessError):

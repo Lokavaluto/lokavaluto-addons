@@ -8,6 +8,7 @@ from odoo.addons.component.tests.common import TransactionComponentCase
 
 from .. import services as svc
 from ..datamodel.payment_request_info import ListPaymentRequestsParams
+from .common import as_new_request
 
 
 class TestLccApiBackendRequired(TransactionComponentCase):
@@ -55,6 +56,7 @@ class TestLccApiBackendRequired(TransactionComponentCase):
             "X-Lokapi-Caller-User-Uri": f"{currency.uri}/user/{wallet.ident}"
         }
         request.future_response.headers = {}
+        as_new_request(self.env)
         collection = (
             self.env["lokavaluto.private.services"].with_user(stranger).browse(1)
         )
