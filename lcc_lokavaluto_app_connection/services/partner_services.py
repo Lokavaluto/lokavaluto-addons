@@ -6,7 +6,12 @@ from odoo.exceptions import (
     MissingError,
 )
 from odoo.http import request
-from ..tools import transform_backend_keys_in_currency_uris
+from ..tools import (
+    WALLET_ACCOUNTS_MANAGER,
+    WALLET_FULL_MANAGER,
+    require_group,
+    transform_backend_keys_in_currency_uris,
+)
 from odoo.addons.base_rest import restapi
 from odoo.addons.base_rest.components.service import to_bool, to_int
 from odoo.addons.base_rest_datamodel.restapi import Datamodel
@@ -15,7 +20,6 @@ from odoo.addons.component.core import Component
 _logger = logging.getLogger(__name__)
 
 VALIDATE_CREDIT_REQUEST = "validate-credit-request"
-WALLET_FULL_MANAGER = "lcc_lokavaluto_app_connection.group_wallet_full_manager"
 
 
 def _recipient_order_normalize(order):
@@ -221,6 +225,7 @@ class PartnerService(Component):
         input_param=Datamodel("partner.validate.credit.requests.param"),
     )
     def validate_credit_requests(self, partner_credit_requests_get_param) -> bool:
+        require_group(self.env, WALLET_FULL_MANAGER)
         request_ids = set(partner_credit_requests_get_param.ids)
         requests = self.env["credit.request"].search(
             [("id", "in", list(request_ids))]
@@ -418,6 +423,7 @@ class PartnerService(Component):
         input_param=Datamodel("account.search.info"),
     )
     def pending_wallets(self, account_search_info):
+        require_group(self.env, WALLET_ACCOUNTS_MANAGER)
         _logger.debug(f"PARAMS: {account_search_info}")
         backend_keys = self.env.user.partner_id.backends() & set(
             account_search_info.backend_keys,

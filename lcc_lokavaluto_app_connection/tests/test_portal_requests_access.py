@@ -1,7 +1,7 @@
 from unittest.mock import Mock, patch
 
 from odoo import Command
-from odoo.exceptions import AccessError, MissingError
+from odoo.exceptions import AccessDenied, AccessError, MissingError
 from odoo.tests import tagged
 
 from odoo.addons.component.tests.common import TransactionComponentCase
@@ -9,7 +9,7 @@ from odoo.addons.component.tests.common import TransactionComponentCase
 from ..datamodel.partner_info import PartnerReconversions, PartnerValidateCreditRequest
 
 ## What the API answers when a request is out of the caller's reach.
-REFUSED = (AccessError, MissingError)
+REFUSED = (AccessDenied, AccessError, MissingError)
 
 
 ## Post-install: run once every wallet backend and its record rules are loaded.

@@ -12,3 +12,4 @@ from . import test_portal_partner_access
 from . import test_wallet_keystore_access
 from . import test_comchain_remote_calls
 from . import test_credit_requests_listing
+from . import test_admin_endpoints

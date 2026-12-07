@@ -6,6 +6,10 @@ from werkzeug.exceptions import NotFound
 from odoo.exceptions import AccessDenied
 
 from odoo.addons.base_rest import restapi
+from odoo.addons.lcc_lokavaluto_app_connection.tools import (
+    WALLET_ACCOUNTS_MANAGER,
+    require_group,
+)
 from odoo.addons.base_rest_datamodel.restapi import Datamodel
 from odoo.addons.component.core import Component
 
@@ -162,6 +166,7 @@ class ComchainService(Component):
         Activate comchain account on partners
 
         """
+        require_group(self.env, WALLET_ACCOUNTS_MANAGER)
         wallet_obj = self.env["res.partner.backend"]
         for account in params.accounts:
             domain = [
@@ -185,6 +190,7 @@ class ComchainService(Component):
     )
     def discard(self, params):
         """Discard comchain accounts"""
+        require_group(self.env, WALLET_ACCOUNTS_MANAGER)
         wallet_obj = self.env["res.partner.backend"]
         for account in params.accounts:
             wallet_id = wallet_obj.search(

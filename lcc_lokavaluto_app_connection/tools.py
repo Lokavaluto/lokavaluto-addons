@@ -2,9 +2,26 @@ import logging
 import traceback
 from functools import wraps
 from odoo import api, registry
+from odoo.exceptions import AccessDenied
 from odoo.sql_db import BaseCursor
 
 _logger = logging.getLogger(__name__)
+
+WALLET_ACCOUNTS_MANAGER = "lcc_lokavaluto_app_connection.group_wallet_accounts_manager"
+WALLET_FULL_MANAGER = "lcc_lokavaluto_app_connection.group_wallet_full_manager"
+
+
+def require_group(env, group_xmlid):
+    """Refuse the API call unless the user belongs to ``group_xmlid``.
+
+    For administration endpoints: they refuse other callers before doing
+    anything, rather than relying on a later access error.
+    """
+    if not env.user.has_group(group_xmlid):
+        _logger.warning(
+            "API call refused: user %r is not in group %s", env.user.login, group_xmlid
+        )
+        raise AccessDenied()
 
 
 def status(reqs):
