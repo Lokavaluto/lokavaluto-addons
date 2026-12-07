@@ -15,7 +15,13 @@ class ResPartnerBackend(models.Model):
 
     _inherit = "res.partner.backend"
 
-    cyclos_create_response = fields.Text(string="Cyclos create response", tracking=True)
+    ## Raw answer of Cyclos to the wallet creation, kept for the wallet
+    ## accounts managers who create and validate wallets: nothing reads it.
+    cyclos_create_response = fields.Text(
+        string="Cyclos create response",
+        tracking=True,
+        groups="lcc_lokavaluto_app_connection.group_wallet_accounts_manager",
+    )
     cyclos_id = fields.Char(string="Cyclos id", tracking=True)
     cyclos_status = fields.Char(string="Cyclos Status", tracking=True)
 
