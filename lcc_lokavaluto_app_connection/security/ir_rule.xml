@@ -2,10 +2,11 @@
 <odoo>
     <data>
         <!--
-            Credit and debit requests are readable by every user (access
-            rights without group).  Portal and public users only read
-            their own: those of their wallets, and the top-ups they asked
-            for.  The API reads the others as superuser where needed.
+            Credit and debit requests and recurrent payment contracts are
+            readable by every user (access rights without group).  Portal
+            and public users only read their own: those of their wallets,
+            and the top-ups they asked for.  The API reads the others as
+            superuser where needed.
         -->
         <record id="credit_request_portal_own_rule" model="ir.rule">
             <field name="name">credit_request: portal/public: own requests only</field>
@@ -18,6 +19,13 @@
             <field name="name">debit_request: portal/public: own requests only</field>
             <field name="model_id" ref="model_debit_request" />
             <field name="domain_force">[('wallet_id.partner_id', '=', user.partner_id.id)]</field>
+            <field name="groups" eval="[(4, ref('base.group_portal')), (4, ref('base.group_public'))]" />
+        </record>
+
+        <record id="payment_request_recurrent_contract_portal_own_rule" model="ir.rule">
+            <field name="name">payment_request_recurrent_contract: portal/public: contracts of own wallets only</field>
+            <field name="model_id" ref="model_payment_request_recurrent_contract" />
+            <field name="domain_force">['|', '|', ('creator_wallet_id.partner_id', '=', user.partner_id.id), ('sender_wallet_id.partner_id', '=', user.partner_id.id), ('receiver_wallet_id.partner_id', '=', user.partner_id.id)]</field>
             <field name="groups" eval="[(4, ref('base.group_portal')), (4, ref('base.group_public'))]" />
         </record>
     </data>

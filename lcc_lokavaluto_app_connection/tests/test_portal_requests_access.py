@@ -16,7 +16,8 @@ REFUSED = (AccessDenied, AccessError, MissingError)
 ## Post-install: run once every wallet backend and its record rules are loaded.
 @tagged("post_install", "-at_install")
 class TestPortalRequestsAccess(TransactionComponentCase):
-    """A portal user only reads their own credit and debit requests."""
+    """A portal user only reads their own credit and debit requests, and
+    the recurrent payment contracts of their own wallets."""
 
     def setUp(self):
         super().setUp()
@@ -79,6 +80,19 @@ class TestPortalRequestsAccess(TransactionComponentCase):
             }
         )
 
+    def _contract(self, creator_wallet, sender_wallet, receiver_wallet):
+        return self.env["payment.request.recurrent.contract"].create(
+            {
+                "creator_wallet_id": creator_wallet.id,
+                "sender_wallet_id": sender_wallet.id,
+                "receiver_wallet_id": receiver_wallet.id,
+                "alt_currency_id": self.currency.id,
+                "amount": 30,
+                "date_start": "2026-01-01",
+                "message": "monthly fee",
+            }
+        )
+
     def _partner_service(self, user):
         as_new_request(self.env)
         collection = self.env["lokavaluto.private.services"].with_user(user).browse(1)
@@ -108,6 +122,17 @@ class TestPortalRequestsAccess(TransactionComponentCase):
                 self.assertFalse(Model.search([("id", "=", request.id)]))
                 with self.assertRaises(AccessError):
                     request.with_user(attacker).read(["amount", "partner_id"])
+
+    def test_portal_cannot_read_other_members_contracts(self):
+        _alice, alice_wallet = self._member("alice")
+        _bob, bob_wallet = self._member("bob")
+        contract = self._contract(alice_wallet, bob_wallet, alice_wallet)
+        attacker = self._signup("mallory")
+        as_new_request(self.env)
+        Contract = self.env[contract._name].with_user(attacker)
+        self.assertFalse(Contract.search([("id", "=", contract.id)]))
+        with self.assertRaises(AccessError):
+            contract.with_user(attacker).read(["amount", "message"])
 
     def test_portal_cannot_validate_out_of_reach_credit_request(self):
         """Refused, never a silent no-op reported as a success."""
@@ -140,6 +165,17 @@ class TestPortalRequestsAccess(TransactionComponentCase):
             with self.subTest(model=request._name, wallet=request.wallet_id.ident):
                 rows = request.with_user(alice).read(["amount"])
                 self.assertEqual(rows[0]["amount"], 10)
+
+    def test_portal_reads_contracts_of_own_wallets(self):
+        alice, alice_wallet = self._member("alice")
+        bob, bob_wallet = self._member("bob")
+        carol, carol_wallet = self._member("carol")
+        contract = self._contract(alice_wallet, bob_wallet, carol_wallet)
+        as_new_request(self.env)
+        for role, user in (("creator", alice), ("sender", bob), ("receiver", carol)):
+            with self.subTest(role=role):
+                rows = contract.with_user(user).read(["message"])
+                self.assertEqual(rows[0]["message"], "monthly fee")
 
     def test_portal_removes_own_pending_topup(self):
         alice, wallet = self._member("alice")
