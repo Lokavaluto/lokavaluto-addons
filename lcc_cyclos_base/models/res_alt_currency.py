@@ -27,14 +27,18 @@ class AlternativeCurrency(models.Model):
     )
 
     cyclos_server_url = fields.Char(string="Url for cyclos server", tracking=True)
+    ## Cyclos administrator credentials: Settings administrators only, and
+    ## not tracked, as the chatter history would keep a copy of each value.
     cyclos_client_token = fields.Char(
-        string="Client token auth for cyclos server", tracking=True
+        string="Client token auth for cyclos server", groups="base.group_system"
     )
 
-    cyclos_server_login = fields.Char(string="Login for cyclos server", tracking=True)
+    cyclos_server_login = fields.Char(
+        string="Login for cyclos server", groups="base.group_system"
+    )
 
     cyclos_server_password = fields.Char(
-        string="Password for cyclos server", tracking=True
+        string="Password for cyclos server", groups="base.group_system"
     )
 
     cyclos_debit_wallet_partner = fields.Many2one(
@@ -94,10 +98,12 @@ class AlternativeCurrency(models.Model):
         self.ensure_one()
         headers = {"Content-type": "application/json", "Accept": "text/plain"}
         requests.packages.urllib3.disable_warnings()
+        ## Every user's Cyclos calls (login, top-up...) run as the
+        ## administrator, whose credentials users cannot read.
         if not api_login:
-            api_login = self.cyclos_server_login
+            api_login = self.sudo().cyclos_server_login
         if not api_password:
-            api_password = self.cyclos_server_password
+            api_password = self.sudo().cyclos_server_password
         api_url = f"{self.cyclos_server_url}{entrypoint}"
         res = requests.request(
             method.lower(),
