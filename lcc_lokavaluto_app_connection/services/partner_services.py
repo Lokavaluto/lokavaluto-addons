@@ -789,6 +789,7 @@ class PartnerService(Component):
             "name": cr.partner_id.name,
             "monujo_backend": cr.wallet_id.get_wallet_data(),
             "paid": cr.state != "open",
+            "state": cr.state,
             "wallet_label": cr.wallet_id.label or "",
             "wallet_uri": cr.wallet_id.uri,
         }

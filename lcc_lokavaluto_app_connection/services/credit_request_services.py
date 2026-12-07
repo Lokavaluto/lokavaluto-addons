@@ -39,3 +39,24 @@ class CreditRequestService(Component):
             raise AccessDenied("Unknown credit request.")
         requests._validate_from_wallet(issuer, params.transaction_hash)
         return True
+
+    @lcc_api([(["/in-error"], "GET")], require_actions="validate-credit-request")
+    @features("credit-request/0")
+    def in_error(self):
+        """List the paid top-ups whose credit failed in the caller's currency.
+
+        Each row also gives the reason of the failure.
+        """
+        issuer = self._get_caller_wallet()
+        requests = self.env["credit.request"].sudo().search([
+            ("alt_currency_id", "=", issuer.alt_currency_id.id),
+            ("state", "=", "error"),
+        ], order="create_date desc")
+        partner_service = self.work.component(usage="partner")
+        return [
+            {
+                **partner_service._get_credit_request_data(cr),
+                "error_message": cr.error_message or "",
+            }
+            for cr in requests
+        ]
