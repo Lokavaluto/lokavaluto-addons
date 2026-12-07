@@ -48,3 +48,22 @@ class LccApiService(Component):
                 backend configured).
         """
         raise MissingError("No backend configured to identify caller currency")
+
+    def _get_caller_wallet(self):
+        """Return the wallet of the authenticated caller.
+
+        It is the wallet named by the ``X-Lokapi-Caller-User-Uri`` header,
+        once ``_auth_user_uri`` has checked it belongs to the user.
+        Endpoints acting on "the caller's wallet" use it: they take no
+        wallet as request parameter, as nothing would authenticate it.
+
+        Override in backend add-ons.
+
+        Returns:
+            Single ``res.partner.backend`` record.
+
+        Raises:
+            odoo.exceptions.MissingError: always in base (no
+                backend configured).
+        """
+        raise MissingError("No backend configured to identify caller wallet")

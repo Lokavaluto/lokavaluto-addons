@@ -24,16 +24,16 @@ class CreatePaymentRequestRecurrentContractsParam(Datamodel):
 
 
 class ListPaymentRequestRecurrentContractsParams(Datamodel):
+    """The wallet is the caller's one (``X-Lokapi-Caller-User-Uri`` header)."""
+
     _name = "list.payment.request.recurrent.contracts.params"
 
-    currency_uri = fields.String(required=True, allow_none=False)
-    wallet_uri = fields.String(required=True, allow_none=False)
     state = fields.List(fields.String(), required=False, allow_none=True)
 
 
 class DeletePaymentRequestRecurrentContractsParams(Datamodel):
+    """The wallet is the caller's one (``X-Lokapi-Caller-User-Uri`` header)."""
+
     _name = "delete.payment.request.recurrent.contracts.params"
 
     payment_request_ids = fields.List(fields.Integer(), required=True, allow_none=False)
-    currency_uri = fields.String(required=True, allow_none=False)
-    wallet_uri = fields.String(required=True, allow_none=False)

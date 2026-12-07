@@ -1,9 +1,12 @@
+from unittest.mock import MagicMock, patch
+
 from ..datamodel.payment_request_info import (
     CreatePaymentRequestParam,
     ListPaymentRequestsParams,
     UpdatePaymentRequestParams
 )
 from odoo.addons.component.tests.common import TransactionComponentCase
+from .. import services as svc
 from odoo.exceptions import AccessDenied, ValidationError
 from ..tools import transform_wallet_uris_in_wallet_backend_keys
 
@@ -19,6 +22,24 @@ class TestResWallet(TransactionComponentCase):
         self.ResAltCurrency = self.env["res.alt.currency"]
         self.PaymentRequest = self.env["payment.request"]
         self.Services = self.env["lokavaluto.private.services"]
+
+    def _lcc_call(self, service, wallet, method, params):
+        """Call an ``@lcc_api`` endpoint with *wallet* as the caller's wallet.
+
+        A financial backend add-on authenticates it from the caller header;
+        this add-on has none, so the test stands in for it.
+        """
+        request = MagicMock(_common_features=None)
+        request.httprequest.headers = {
+            "X-Lokapi-Caller-User-Uri": (
+                f"{wallet.alt_currency_id.uri}/user/{wallet.ident}"
+            )
+        }
+        request.future_response.headers = {}
+        with patch.object(svc, "request", request), patch.object(
+            type(service), "_get_caller_wallet", lambda _service: wallet
+        ):
+            return getattr(service, method)(params)
 
     def _create_company(self, name="Acme Corp"):
         return self.ResCompany.create({"name": name})
@@ -245,13 +266,8 @@ class TestResWallet(TransactionComponentCase):
         # Use service to list payment requests for wallet_1
         with collection.work_on("payment.request") as work:
             service = work.component(usage="payment_request")
-            params = ListPaymentRequestsParams(
-                currency_uri=currency.uri,
-                wallet_uri=wallet_1.uri
-            )
-            payment_requests = service.list_payment_requests(
-                list_payment_requests_params=params
-            )
+            params = ListPaymentRequestsParams()
+            payment_requests = self._lcc_call(service, wallet_1, "list_payment_requests", params)
             wallet_1_backend_key = transform_wallet_uris_in_wallet_backend_keys(
                 [wallet_1.uri]
             )[0]
@@ -324,13 +340,9 @@ class TestResWallet(TransactionComponentCase):
         with collection.work_on("payment.request") as work:
             service = work.component(usage="payment_request")
             params = ListPaymentRequestsParams(
-                currency_uri=currency.uri,
-                wallet_uri=wallet_1.uri,
                 state=["paid"]
             )
-            payment_requests = service.list_payment_requests(
-                list_payment_requests_params=params
-            )
+            payment_requests = self._lcc_call(service, wallet_1, "list_payment_requests", params)
             wallet_1_backend_key = transform_wallet_uris_in_wallet_backend_keys(
                 [wallet_1.uri]
             )[0]
@@ -387,60 +399,14 @@ class TestResWallet(TransactionComponentCase):
         with collection.work_on("payment.request") as work:
             service = work.component(usage="payment_request")
             params = UpdatePaymentRequestParams(
-                currency_uri=currency.uri,
                 payment_request_id=payment_request.id,
-                wallet_uri=wallet_1.uri,
                 status="paid",
                 message="test_tx_id",
             )
-            res = service.update_payment_request(
-                update_payment_request_params=params
-            )
+            res = self._lcc_call(service, wallet_1, "update_payment_request", params)
             self.assertTrue(res)
             self.assertEqual(payment_request.state, "paid")
             self.assertEqual(payment_request.tx_id, "test_tx_id")
-
-    def test_payment_request_service_update_2(self):
-        """Attempt to update a payment request with wrong user.
-
-        To update a payment request, you must  be the user that owns the wallet
-        provided in the params
-
-        In this test, this condition is not met. Update should fail.
-        """
-        # Create data
-        company = self._create_company()
-        currency = self._create_alt_currency()
-        partner_1 = self._create_res_partner()
-        user_1 = self._create_res_user(partner=partner_1, company=company)
-        wallet_1 = self._create_res_partner_backend(partner_1, currency, ident="12345")
-        partner_2 = self._create_res_partner()
-        user_2 = self._create_res_user(login="jdoe2", partner=partner_2, company=company)
-        wallet_2 = self._create_res_partner_backend(partner_2, currency, ident="67890")
-        payment_request = self._create_payment_request(
-            creator_wallet=wallet_1,
-            sender_wallet=wallet_2,
-            receiver_wallet=wallet_1,
-            amount=100.0,
-            message="Payment Request to be updated"
-        )
-        collection = self.Services.with_user(user_1).browse(1)
-        # Use service to update the payment request by the sender wallet
-        with collection.work_on("payment.request") as work:
-            service = work.component(usage="payment_request")
-            params = UpdatePaymentRequestParams(
-                currency_uri=currency.uri,
-                payment_request_id=payment_request.id,
-                wallet_uri=wallet_2.uri,
-                status="paid",
-                message="test_tx_id",
-            )
-            with self.assertRaises(ValidationError) as context:
-                service.update_payment_request(
-                    update_payment_request_params=params
-                )
-            self.assertEqual(payment_request.state, "open")
-            self.assertIn("Only wallet owners can make the payment request update", str(context.exception))
 
     def test_payment_request_service_update_3(self):
         """Attempt to update a payment request with paid status by the wrong WALLET.
@@ -472,16 +438,12 @@ class TestResWallet(TransactionComponentCase):
         with collection.work_on("payment.request") as work:
             service = work.component(usage="payment_request")
             params = UpdatePaymentRequestParams(
-                currency_uri=currency.uri,
                 payment_request_id=payment_request.id,
-                wallet_uri=wallet_1.uri,
                 status="paid",
                 message="test_tx_id",
             )
             with self.assertRaises(ValidationError) as context:
-                service.update_payment_request(
-                    update_payment_request_params=params
-                )
+                self._lcc_call(service, wallet_1, "update_payment_request", params)
             self.assertEqual(payment_request.state, "open")
             self.assertIn("Only the sender wallet can mark the payment request as paid", str(context.exception))
 
@@ -515,15 +477,11 @@ class TestResWallet(TransactionComponentCase):
         with collection.work_on("payment.request") as work:
             service = work.component(usage="payment_request")
             params = UpdatePaymentRequestParams(
-                currency_uri=currency.uri,
                 payment_request_id=payment_request.id,
-                wallet_uri=wallet_1.uri,
                 status="cancelled",
                 message="Not needed anymore."
             )
-            res = service.update_payment_request(
-                update_payment_request_params=params
-            )
+            res = self._lcc_call(service, wallet_1, "update_payment_request", params)
             self.assertTrue(res)
             self.assertEqual(payment_request.state, "cancelled")
             self.assertEqual(payment_request.message, "Not needed anymore.")
@@ -559,16 +517,12 @@ class TestResWallet(TransactionComponentCase):
         with collection.work_on("payment.request") as work:
             service = work.component(usage="payment_request")
             params = UpdatePaymentRequestParams(
-                currency_uri=currency.uri,
                 payment_request_id=payment_request.id,
-                wallet_uri=wallet_2.uri,
                 status="cancelled",
                 message="Not needed anymore."
             )
             with self.assertRaises(ValidationError) as context:
-                service.update_payment_request(
-                    update_payment_request_params=params
-                )
+                self._lcc_call(service, wallet_2, "update_payment_request", params)
             self.assertEqual(payment_request.state, "open")
             self.assertIn("Only the creator wallet can cancel the payment request", str(context.exception))
 
@@ -603,15 +557,11 @@ class TestResWallet(TransactionComponentCase):
         with collection.work_on("payment.request") as work:
             service = work.component(usage="payment_request")
             params = UpdatePaymentRequestParams(
-                currency_uri=currency.uri,
                 payment_request_id=payment_request.id,
-                wallet_uri=wallet_2.uri,
                 status="refused",
                 message="I refuse to pay"
             )
-            res = service.update_payment_request(
-                update_payment_request_params=params
-            )
+            res = self._lcc_call(service, wallet_2, "update_payment_request", params)
             self.assertTrue(res)
             self.assertEqual(payment_request.state, "refused")
             self.assertEqual(payment_request.refusal_reason, "I refuse to pay")
@@ -648,15 +598,11 @@ class TestResWallet(TransactionComponentCase):
         with collection.work_on("payment.request") as work:
             service = work.component(usage="payment_request")
             params = UpdatePaymentRequestParams(
-                currency_uri=currency.uri,
                 payment_request_id=payment_request.id,
-                wallet_uri=wallet_1.uri,
                 status="refused",
                 message="I refuse to pay"
             )
             with self.assertRaises(ValidationError) as context:
-                service.update_payment_request(
-                    update_payment_request_params=params
-                )
+                self._lcc_call(service, wallet_1, "update_payment_request", params)
             self.assertEqual(payment_request.state, "open")
             self.assertIn("Only the sender wallet can refuse the payment request", str(context.exception))

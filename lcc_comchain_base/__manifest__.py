@@ -6,7 +6,7 @@
     "author": "Lokavaluto",
     "website": "https://lokavaluto.fr",
     "category": "Website",
-    "version": "16.0.1.3.3",
+    "version": "16.0.1.3.4",
     "licence": "AGPL-3",
     # any module necessary for this one to work correctly
     "depends": [

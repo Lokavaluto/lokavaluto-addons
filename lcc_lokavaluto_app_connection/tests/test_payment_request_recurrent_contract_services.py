@@ -1,6 +1,9 @@
+from unittest.mock import MagicMock, patch
+
 from datetime import date, timedelta
 
 from odoo.addons.component.tests.common import TransactionComponentCase
+from .. import services as svc
 from odoo.exceptions import AccessDenied, ValidationError
 
 from ..datamodel.payment_request_recurrent_contract_info import (
@@ -22,6 +25,24 @@ class TestPaymentRequestRecurrentContractServices(TransactionComponentCase):
         self.ResAltCurrency = self.env["res.alt.currency"]
         self.RecurrentContract = self.env["payment.request.recurrent.contract"]
         self.Services = self.env["lokavaluto.private.services"]
+
+    def _lcc_call(self, service, wallet, method, params):
+        """Call an ``@lcc_api`` endpoint with *wallet* as the caller's wallet.
+
+        A financial backend add-on authenticates it from the caller header;
+        this add-on has none, so the test stands in for it.
+        """
+        request = MagicMock(_common_features=None)
+        request.httprequest.headers = {
+            "X-Lokapi-Caller-User-Uri": (
+                f"{wallet.alt_currency_id.uri}/user/{wallet.ident}"
+            )
+        }
+        request.future_response.headers = {}
+        with patch.object(svc, "request", request), patch.object(
+            type(service), "_get_caller_wallet", lambda _service: wallet
+        ):
+            return getattr(service, method)(params)
 
     def _create_company(self, name="Acme Corp"):
         return self.ResCompany.create({"name": name})
@@ -412,11 +433,8 @@ class TestPaymentRequestRecurrentContractServices(TransactionComponentCase):
         # Use service to list recurrent contracts for wallet_1
         with collection.work_on("payment.request.recurrent.contract") as work:
             service = work.component(usage="payment_request_recurrent_contract")
-            params = ListPaymentRequestRecurrentContractsParams(
-                currency_uri=currency.uri,
-                wallet_uri=wallet_1.uri,
-            )
-            contracts = service.list_payment_request_recurrent_contracts(params)
+            params = ListPaymentRequestRecurrentContractsParams()
+            contracts = self._lcc_call(service, wallet_1, "list_payment_request_recurrent_contracts", params)
 
             self.assertEqual(len(contracts), 2)
 
@@ -467,34 +485,13 @@ class TestPaymentRequestRecurrentContractServices(TransactionComponentCase):
         with collection.work_on("payment.request.recurrent.contract") as work:
             service = work.component(usage="payment_request_recurrent_contract")
             params = ListPaymentRequestRecurrentContractsParams(
-                currency_uri=currency.uri,
-                wallet_uri=wallet_1.uri,
                 state=["open"],
             )
-            contracts = service.list_payment_request_recurrent_contracts(params)
+            contracts = self._lcc_call(service, wallet_1, "list_payment_request_recurrent_contracts", params)
 
             self.assertEqual(len(contracts), 1)
             self.assertEqual(contracts[0]["id"], contract_open.id)
             self.assertEqual(contracts[0]["state"], "open")
-
-    def test_list_recurrent_contracts_service_invalid_wallet(self):
-        """Test listing recurrent contracts with invalid wallet fails"""
-        # Create data
-        company = self._create_company()
-        currency = self._create_alt_currency()
-        partner = self._create_res_partner()
-        user = self._create_res_user(partner=partner, company=company)
-        collection = self.Services.with_user(user).browse(1)
-
-        with collection.work_on("payment.request.recurrent.contract") as work:
-            service = work.component(usage="payment_request_recurrent_contract")
-            params = ListPaymentRequestRecurrentContractsParams(
-                currency_uri=currency.uri,
-                wallet_uri="invalid:wallet",
-            )
-            with self.assertRaises(ValidationError) as context:
-                service.list_payment_request_recurrent_contracts(params)
-            self.assertIn("Wallet not found", str(context.exception))
 
     def test_list_recurrent_contracts_service_response_format(self):
         """Test that list response contains all expected fields"""
@@ -526,11 +523,8 @@ class TestPaymentRequestRecurrentContractServices(TransactionComponentCase):
 
         with collection.work_on("payment.request.recurrent.contract") as work:
             service = work.component(usage="payment_request_recurrent_contract")
-            params = ListPaymentRequestRecurrentContractsParams(
-                currency_uri=currency.uri,
-                wallet_uri=wallet_1.uri,
-            )
-            contracts = service.list_payment_request_recurrent_contracts(params)
+            params = ListPaymentRequestRecurrentContractsParams()
+            contracts = self._lcc_call(service, wallet_1, "list_payment_request_recurrent_contracts", params)
 
             self.assertEqual(len(contracts), 1)
             result = contracts[0]
@@ -586,11 +580,9 @@ class TestPaymentRequestRecurrentContractServices(TransactionComponentCase):
         with collection.work_on("payment.request.recurrent.contract") as work:
             service = work.component(usage="payment_request_recurrent_contract")
             params = DeletePaymentRequestRecurrentContractsParams(
-                currency_uri=currency.uri,
-                wallet_uri=wallet_1.uri,
                 payment_request_ids=[contract_id],
             )
-            res = service.delete_payment_request_recurrent_contracts(params)
+            res = self._lcc_call(service, wallet_1, "delete_payment_request_recurrent_contracts", params)
 
             self.assertTrue(res)
             # Verify contract is deleted
@@ -631,11 +623,9 @@ class TestPaymentRequestRecurrentContractServices(TransactionComponentCase):
         with collection.work_on("payment.request.recurrent.contract") as work:
             service = work.component(usage="payment_request_recurrent_contract")
             params = DeletePaymentRequestRecurrentContractsParams(
-                currency_uri=currency.uri,
-                wallet_uri=wallet_1.uri,
                 payment_request_ids=contract_ids,
             )
-            res = service.delete_payment_request_recurrent_contracts(params)
+            res = self._lcc_call(service, wallet_1, "delete_payment_request_recurrent_contracts", params)
 
             self.assertTrue(res)
             # Verify both contracts are deleted
@@ -671,12 +661,10 @@ class TestPaymentRequestRecurrentContractServices(TransactionComponentCase):
         with collection.work_on("payment.request.recurrent.contract") as work:
             service = work.component(usage="payment_request_recurrent_contract")
             params = DeletePaymentRequestRecurrentContractsParams(
-                currency_uri=currency.uri,
-                wallet_uri=wallet_1.uri,
                 payment_request_ids=[contract.id],
             )
             with self.assertRaises(ValidationError) as context:
-                service.delete_payment_request_recurrent_contracts(params)
+                self._lcc_call(service, wallet_1, "delete_payment_request_recurrent_contracts", params)
             self.assertIn(
                 "Some payment request recurrent contracts do not belong to the given wallet",
                 str(context.exception),
@@ -698,33 +686,12 @@ class TestPaymentRequestRecurrentContractServices(TransactionComponentCase):
         with collection.work_on("payment.request.recurrent.contract") as work:
             service = work.component(usage="payment_request_recurrent_contract")
             params = DeletePaymentRequestRecurrentContractsParams(
-                currency_uri=currency.uri,
-                wallet_uri=wallet_1.uri,
                 payment_request_ids=[99999],  # Non-existent ID
             )
             with self.assertRaises(ValidationError) as context:
-                service.delete_payment_request_recurrent_contracts(params)
+                self._lcc_call(service, wallet_1, "delete_payment_request_recurrent_contracts", params)
             self.assertIn(
                 "Some payment request recurrent contracts were not found",
                 str(context.exception),
             )
 
-    def test_delete_recurrent_contracts_service_invalid_wallet(self):
-        """Test deleting with invalid wallet fails"""
-        # Create data
-        company = self._create_company()
-        currency = self._create_alt_currency()
-        partner = self._create_res_partner()
-        user = self._create_res_user(partner=partner, company=company)
-        collection = self.Services.with_user(user).browse(1)
-
-        with collection.work_on("payment.request.recurrent.contract") as work:
-            service = work.component(usage="payment_request_recurrent_contract")
-            params = DeletePaymentRequestRecurrentContractsParams(
-                currency_uri=currency.uri,
-                wallet_uri="invalid:wallet",
-                payment_request_ids=[1],
-            )
-            with self.assertRaises(ValidationError) as context:
-                service.delete_payment_request_recurrent_contracts(params)
-            self.assertIn("Wallet not found", str(context.exception))

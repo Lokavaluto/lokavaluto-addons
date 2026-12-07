@@ -21,18 +21,18 @@ class CreatePaymentRequestParam(Datamodel):
 
 
 class ListPaymentRequestsParams(Datamodel):
+    """The wallet is the caller's one (``X-Lokapi-Caller-User-Uri`` header)."""
+
     _name = "list.payment.requests.params"
 
-    currency_uri = fields.String(required=True, allow_none=False)
-    wallet_uri = fields.String(required=True, allow_none=False)
     state = fields.List(fields.String(), required=False, allow_none=True)
 
 
 class UpdatePaymentRequestParams(Datamodel):
+    """The wallet is the caller's one (``X-Lokapi-Caller-User-Uri`` header)."""
+
     _name = "update.payment.request.params"
 
     payment_request_id = fields.Integer(required=True, allow_none=False)
-    currency_uri = fields.String(required=True, allow_none=False)
-    wallet_uri = fields.String(required=True, allow_none=False)
     status = fields.String(required=True, allow_none=False)
     message = fields.String(required=False, allow_none=True)

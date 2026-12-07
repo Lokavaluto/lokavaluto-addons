@@ -100,7 +100,10 @@ class PaymentRecurrentContractService(Component):
     )
     @features("payment_request/0 feature-less/0")
     def list_payment_request_recurrent_contracts(self, params) -> list:
-        """List payment request recurrent contracts for a wallet
+        """List the payment request recurrent contracts of the caller's wallet
+
+        The wallet is the one authenticated by the caller header: the
+        endpoint takes no wallet as parameter.
 
         :param list_payment_request_recurrent_contracts_params: Datamodel containing the parameters to list payment request
         recurrent contracts
@@ -108,30 +111,7 @@ class PaymentRecurrentContractService(Component):
         :rtype: list
         """
         PaymentRequestRecurrentContract = self.env["payment.request.recurrent.contract"]
-        Wallet = self.env["res.partner.backend"]
-
-        # Workaround to transform backend keys into URIs
-        currency_uri = transform_backend_keys_in_currency_uris(
-            [params.currency_uri]
-        )[0]
-
-        currency_id = self.env["res.alt.currency"].search([("uri", "=", currency_uri)])
-        if not currency_id:
-            raise ValidationError("Currency not found")
-        if len(currency_id) > 1:
-            raise ValidationError("Multiple currencies found for the given URI")
-        wallet_uri = transform_wallet_backend_keys_in_wallet_uris(
-            [params.wallet_uri],
-            currency_id.ident,
-        )[0]
-        # End workaround
-
-        wallet_id = Wallet.search([("uri", "=", wallet_uri)])
-
-        if not wallet_id:
-            raise ValidationError("Wallet not found")
-        if len(wallet_id) > 1:
-            raise ValidationError("Multiple wallets found for the given URI")
+        wallet_id = self._get_caller_wallet()
 
         domain = [("creator_wallet_id", "=", wallet_id.id)]
         if params.state:
@@ -176,7 +156,10 @@ class PaymentRecurrentContractService(Component):
     )
     @features("payment_request/0 feature-less/0")
     def delete_payment_request_recurrent_contracts(self, params) -> bool:
-        """Delete payment request recurrent contracts
+        """Delete payment request recurrent contracts of the caller's wallet
+
+        The wallet is the one authenticated by the caller header: the
+        endpoint takes no wallet as parameter.
 
         :param delete_payment_request_recurrent_contracts_params: Datamodel containing the parameters to delete payment request
         recurrent contracts
@@ -184,30 +167,7 @@ class PaymentRecurrentContractService(Component):
         :rtype: bool
         """
         PaymentRequestRecurrentContract = self.env["payment.request.recurrent.contract"]
-        Wallet = self.env["res.partner.backend"]
-
-        # Workaround to transform backend keys into URIs
-        currency_uri = transform_backend_keys_in_currency_uris(
-            [params.currency_uri]
-        )[0]
-
-        currency_id = self.env["res.alt.currency"].search([("uri", "=", currency_uri)])
-        if not currency_id:
-            raise ValidationError("Currency not found")
-        if len(currency_id) > 1:
-            raise ValidationError("Multiple currencies found for the given URI")
-        wallet_uri = transform_wallet_backend_keys_in_wallet_uris(
-            [params.wallet_uri],
-            currency_id.ident,
-        )[0]
-        # End workaround
-
-        wallet_id = Wallet.search([("uri", "=", wallet_uri)])
-
-        if not wallet_id:
-            raise ValidationError("Wallet not found")
-        if len(wallet_id) > 1:
-            raise ValidationError("Multiple wallets found for the given URI")
+        wallet_id = self._get_caller_wallet()
 
         payment_request_recurrent_contracts = PaymentRequestRecurrentContract.sudo().search(
             [

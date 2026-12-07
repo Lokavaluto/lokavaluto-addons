@@ -95,37 +95,17 @@ class PaymentService(Component):
     )
     @features("payment_request/0 feature-less/0")
     def list_payment_requests(self, list_payment_requests_params) -> list:
-        """List payment requests for a wallet
+        """List the payment requests of the caller's wallet
+
+        The wallet is the one authenticated by the caller header: the
+        endpoint takes no wallet as parameter.
 
         :param list_payment_requests_params: Datamodel containing the parameters to list payment requests
         :return: List of payment requests
         :rtype: list
         """
         PaymentRequest = self.env["payment.request"]
-        Wallet = self.env["res.partner.backend"]
-
-        # Workaround to transform backend keys into URIs
-        currency_uri = transform_backend_keys_in_currency_uris(
-            [list_payment_requests_params.currency_uri]
-        )[0]
-
-        currency_id = self.env["res.alt.currency"].search([("uri", "=", currency_uri)])
-        if not currency_id:
-            raise ValidationError("Currency not found")
-        if len(currency_id) > 1:
-            raise ValidationError("Multiple currencies found for the given URI")
-        wallet_uri = transform_wallet_backend_keys_in_wallet_uris(
-            [list_payment_requests_params.wallet_uri],
-            currency_id.ident,
-        )[0]
-        # End workaround
-
-        wallet_id = Wallet.search([("uri", "=", wallet_uri)])
-
-        if not wallet_id:
-            raise ValidationError("Wallet not found")
-        if len(wallet_id) > 1:
-            raise ValidationError("Multiple wallets found for the given URI")
+        wallet_id = self._get_caller_wallet()
 
         domain = [
             "|",
@@ -169,39 +149,17 @@ class PaymentService(Component):
     )
     @features("payment_request/0 feature-less/0")
     def update_payment_request(self, update_payment_request_params) -> bool:
-        """Update a payment request status
+        """Update the status of a payment request of the caller's wallet
+
+        The wallet is the one authenticated by the caller header: the
+        endpoint takes no wallet as parameter.
 
         :param update_payment_request_params: Datamodel containing the parameters to update a payment request
         :return: True if the payment request was updated successfully, False otherwise
         :rtype: bool
         """
         PaymentRequest = self.env["payment.request"]
-        Wallet = self.env["res.partner.backend"]
-
-        # Workaround to transform backend keys into URIs
-        currency_uri = transform_backend_keys_in_currency_uris(
-            [update_payment_request_params.currency_uri]
-        )[0]
-        currency_id = self.env["res.alt.currency"].search([("uri", "=", currency_uri)])
-        if not currency_id:
-            raise ValidationError("Currency not found")
-        if len(currency_id) > 1:
-            raise ValidationError("Multiple currencies found for the given URI")
-        wallet_uri = transform_wallet_backend_keys_in_wallet_uris(
-            [update_payment_request_params.wallet_uri], currency_id.ident
-        )[0]
-        # End workaround
-
-        wallet_id = Wallet.search([("uri", "=", wallet_uri)])
-        if not wallet_id:
-            raise ValidationError("Wallet not found")
-        if len(wallet_id) > 1:
-            raise ValidationError("Multiple wallets found for the given URI")
-
-        if wallet_id not in self.env.user.partner_id.lcc_backend_ids:
-            raise ValidationError(
-                "Only wallet owners can make the payment request update"
-            )
+        wallet_id = self._get_caller_wallet()
 
         payment_request = PaymentRequest.sudo().browse(
             update_payment_request_params.payment_request_id
