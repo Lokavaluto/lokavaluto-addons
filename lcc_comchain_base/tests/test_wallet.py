@@ -127,7 +127,7 @@ class TestResWallet(TransactionComponentCase):
         mock("Wallet.from_json", returns=mock_wallet)
 
         # Get wallet balance
-        res = wallet.get_wallet_balance()
+        res = wallet._get_wallet_balance()
 
         self.assertEqual(res, {"success": True, "response": 1})
         restore()
@@ -156,7 +156,7 @@ class TestResWallet(TransactionComponentCase):
             "odoo.addons.lcc_comchain_base.models.wallet.check_transaction_content", return_value=False
         ):
             # Send nant transaction
-            res = wallet.send_nant_transaction(dest_wallet, 100)
+            res = wallet._send_nant_transaction(dest_wallet, 100)
 
             self.assertEqual(res, "tx_hash_123")
 

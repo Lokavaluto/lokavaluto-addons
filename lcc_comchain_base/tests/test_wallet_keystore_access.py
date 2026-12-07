@@ -109,7 +109,7 @@ class TestWalletKeystoreAccess(ComchainTestCase):
         with patch("odoo.addons.lcc_comchain_base.models.wallet.pyc3l") as pyc3l:
             from_json = pyc3l.Wallet.from_json
             from_json.return_value.nantBalance = 42
-            result = alice.wallet.with_user(bob.user).get_wallet_balance()
+            result = alice.wallet.with_user(bob.user)._get_wallet_balance()
         self.assertEqual(result, {"success": True, "response": 42})
         from_json.assert_called_once_with('"alice keystore"')
 

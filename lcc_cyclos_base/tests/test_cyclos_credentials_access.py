@@ -81,7 +81,7 @@ class TestCyclosCredentialsAccess(TransactionComponentCase):
             "odoo.addons.lcc_cyclos_base.models.res_alt_currency.requests.request"
         ) as request:
             request.return_value.json.return_value = {}
-            self.currency.with_user(portal).cyclos_rest_call("GET", "/users")
+            self.currency.with_user(portal)._cyclos_rest_call("GET", "/users")
         auth = request.call_args.kwargs["auth"]
         self.assertEqual(
             (auth.username, auth.password), ("cyclos-admin", "cyclos-secret")

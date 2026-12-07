@@ -12,7 +12,7 @@ class ResPartner(models.Model):
 
     _inherit = "res.partner"
 
-    def cyclos_add_user(self, alt_currency_id) -> None:
+    def _cyclos_add_user(self, alt_currency_id) -> None:
         for record in self:
             backend_obj = self.env["res.partner.backend"]
             group = (
@@ -56,7 +56,7 @@ class ResPartner(models.Model):
                 ],
             }
             try:
-                res = alt_currency_id.cyclos_rest_call(
+                res = alt_currency_id._cyclos_rest_call(
                     "POST",
                     "/users",
                     data=data,

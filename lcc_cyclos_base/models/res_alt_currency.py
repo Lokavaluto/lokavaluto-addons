@@ -85,7 +85,7 @@ class AlternativeCurrency(models.Model):
             )
         return parsed_uri.netloc
 
-    def cyclos_rest_call(
+    def _cyclos_rest_call(
         self,
         method,
         entrypoint,
@@ -215,7 +215,7 @@ class AlternativeCurrency(models.Model):
         )
 
         # Get the transactions from Cyclos
-        response = self.cyclos_rest_call("GET", entrypoint)
+        response = self._cyclos_rest_call("GET", entrypoint)
         transactions = json.loads(response.text)
 
         _logger.info(

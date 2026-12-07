@@ -258,7 +258,7 @@ class ResPartnerBackend(models.Model):
             )
         return data
 
-    def credit_wallet(self, amount):
+    def _credit_wallet(self, amount):
         """Send credit request to the financial backend"""
         res = {
             "success": False,
@@ -266,7 +266,7 @@ class ResPartnerBackend(models.Model):
         }
         return res
 
-    def get_wallet_balance(self):
+    def _get_wallet_balance(self):
         """Returns wallet balance
         Need to be overrided by financial backend add-ons"""
         res = {

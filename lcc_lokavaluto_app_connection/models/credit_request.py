@@ -114,7 +114,7 @@ class CreditRequest(models.Model):
                 and request.state == "pending"
             ):
                 # The top up has been paid, the credit process can start
-                request.sudo().credit_wallet()
+                request.sudo()._credit_wallet()
 
     def unlink(self):
         for request in self:
@@ -149,7 +149,7 @@ class CreditRequest(models.Model):
                 request.invoice_id.unlink()
         return super().unlink()
 
-    def compute_amount_to_credit(self):
+    def _compute_amount_to_credit(self):
         """Compute correct amount function of wallet balance
         if limited credit aggregation.
         """
@@ -161,7 +161,7 @@ class CreditRequest(models.Model):
                 "error_message": "Missing information in the credit request (amount or Wallet)",
             }
         if self.limit_credit_aggregation:
-            wallet_balance_data = self.wallet_id.get_wallet_balance()
+            wallet_balance_data = self.wallet_id._get_wallet_balance()
             if not wallet_balance_data.get("success", False):
                 return {
                     "error": True,
@@ -211,18 +211,18 @@ class CreditRequest(models.Model):
             _logger.debug(f"Credit request sale order created: {order_id.name}")
             request.order_id = order_id.id
 
-    def credit_wallet(self) -> None:
+    def _credit_wallet(self) -> None:
         """Send credit order to the wallet."""
         for record in self:
             if record.state not in {"pending", "error"}:
                 continue
 
             # Check if we have the needed data to perform the top up process
-            amount_data = record.compute_amount_to_credit()
+            amount_data = record._compute_amount_to_credit()
 
             if not amount_data.get("error", False):
                 # Ask wallet to perform top up process
-                res = record.wallet_id.credit_wallet(amount_data.get("amount"))
+                res = record.wallet_id._credit_wallet(amount_data.get("amount"))
 
                 # Update request status
                 if res.get("success", False):

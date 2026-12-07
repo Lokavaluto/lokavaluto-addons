@@ -25,4 +25,4 @@ class CreateCyclosWallet(models.TransientModel):
     )
 
     def create_cyclos_wallet(self) -> None:
-        self.partner_id.cyclos_add_user(self.alt_currency_id)
+        self.partner_id._cyclos_add_user(self.alt_currency_id)

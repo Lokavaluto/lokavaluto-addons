@@ -230,10 +230,10 @@ class ResPartnerBackend(models.Model):
             }
         )
 
-    def credit_wallet(self, amount=0):
+    def _credit_wallet(self, amount=0):
         """Send credit request to the financial backend"""
         self.ensure_one()
-        res = super().credit_wallet(amount)
+        res = super()._credit_wallet(amount)
         if self.type != "comchain":
             return res
 
@@ -300,9 +300,9 @@ class ResPartnerBackend(models.Model):
             ]
         return data
 
-    def get_wallet_balance(self):
+    def _get_wallet_balance(self):
         self.ensure_one()
-        res = super().get_wallet_balance()
+        res = super()._get_wallet_balance()
         if self.type != "comchain":
             return res
 
@@ -321,7 +321,9 @@ class ResPartnerBackend(models.Model):
 
         return {"success": True, "response": balance}
 
-    def send_nant_transaction(self, dest_wallet, amount, message_from="", message_to=""):
+    def _send_nant_transaction(
+        self, dest_wallet, amount, message_from="", message_to=""
+    ):
         self.ensure_one()
         if self.type != "comchain":
             return res

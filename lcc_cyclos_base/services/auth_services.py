@@ -32,8 +32,8 @@ class AuthService(Component):
                 limit=1,
             )
             if wallet:
-                wallet.force_cyclos_password(password)
-                new_token = wallet.cyclos_create_user_token(partner.id, password)
+                wallet._force_cyclos_password(password)
+                new_token = wallet._cyclos_create_user_token(partner.id, password)
                 if new_token:
                     account["token"] = new_token
 

@@ -173,7 +173,7 @@ class AlternativeCurrency(models.Model):
             message = "Gas filling transaction."
 
             # Send 0 unit transaction to himself to generate gas.
-            odoo_wallet_1.send_nant_transaction(odoo_wallet_1, 0.00, message)
+            odoo_wallet_1._send_nant_transaction(odoo_wallet_1, 0.00, message)
 
     def _cron_check_credit_requests_in_error(self):
         """Check credit requests in error.
@@ -203,7 +203,7 @@ class AlternativeCurrency(models.Model):
         for credit_request in credit_requests:
             credit_request.check_still_in_error()
             if credit_request.state == 'error':
-                credit_request.renew_credit_attempt()
+                credit_request._renew_credit_attempt()
         _logger.info(
                 f"Check of credit requests in error for alt currency {self.name} finished.",
         )

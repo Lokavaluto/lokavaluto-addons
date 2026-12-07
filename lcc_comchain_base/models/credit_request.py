@@ -51,11 +51,11 @@ class CreditRequest(models.Model):
 
         return False
 
-    def renew_credit_attempt(self):
+    def _renew_credit_attempt(self):
         """Launch a new credit request to Comchain if known error message."""
         self.ensure_one()
         if self.alt_currency_id.engine != "comchain":
             return
 
         if self._new_credit_attempt_allowed():
-            self.credit_wallet()
+            self._credit_wallet()

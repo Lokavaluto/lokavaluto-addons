@@ -89,10 +89,21 @@ class ResPartnerBackend(models.Model):
                 else:
                     rec.status = ""
 
+    def _check_cyclos_status_change_access(self) -> None:
+        """Check the user may change the wallets' status.
+
+        The wallet form buttons call Cyclos as its administrator before
+        writing the new status on the wallet: the write access check of
+        that write would come too late, once Cyclos is already changed.
+        """
+        self.check_access_rights("write")
+        self.check_access_rule("write")
+
     def cyclos_validate_user(self) -> None:
+        self._check_cyclos_status_change_access()
         for record in self:
             if record.cyclos_status == "pending":
-                res = record.alt_currency_id.cyclos_rest_call(
+                res = record.alt_currency_id._cyclos_rest_call(
                     "POST",
                     f"/{record.cyclos_id}/registration/validate",
                 )
@@ -107,15 +118,16 @@ class ResPartnerBackend(models.Model):
                     )
 
     def cyclos_activate_user(self) -> None:
+        self._check_cyclos_status_change_access()
         for record in self:
             if record.cyclos_status != "active":
                 data = {"status": "active", "comment": "Activated by Odoo"}
-                record.alt_currency_id.cyclos_rest_call(
+                record.alt_currency_id._cyclos_rest_call(
                     "POST",
                     f"/{record.cyclos_id}/status",
                     data=data,
                 )
-                res = record.alt_currency_id.cyclos_rest_call(
+                res = record.alt_currency_id._cyclos_rest_call(
                     "GET",
                     f"/{record.cyclos_id}/status",
                 )
@@ -128,15 +140,16 @@ class ResPartnerBackend(models.Model):
                 )
 
     def cyclos_block_user(self) -> None:
+        self._check_cyclos_status_change_access()
         for record in self:
             if record.cyclos_status != "blocked":
                 data = {"status": "blocked", "comment": "Blocked by Odoo"}
-                record.alt_currency_id.cyclos_rest_call(
+                record.alt_currency_id._cyclos_rest_call(
                     "POST",
                     f"/{record.cyclos_id}/status",
                     data=data,
                 )
-                res = record.alt_currency_id.cyclos_rest_call(
+                res = record.alt_currency_id._cyclos_rest_call(
                     "GET",
                     f"/{record.cyclos_id}/status",
                 )
@@ -149,15 +162,16 @@ class ResPartnerBackend(models.Model):
                 )
 
     def cyclos_disable_user(self) -> None:
+        self._check_cyclos_status_change_access()
         for record in self:
             if record.cyclos_status != "disabled":
                 data = {"status": "disabled", "comment": "Disabled by Odoo"}
-                record.alt_currency_id.cyclos_rest_call(
+                record.alt_currency_id._cyclos_rest_call(
                     "POST",
                     f"/{record.cyclos_id}/status",
                     data=data,
                 )
-                res = record.alt_currency_id.cyclos_rest_call(
+                res = record.alt_currency_id._cyclos_rest_call(
                     "GET",
                     f"/{record.cyclos_id}/status",
                 )
@@ -169,7 +183,7 @@ class ResPartnerBackend(models.Model):
                     },
                 )
 
-    def force_cyclos_password(self, password) -> None:
+    def _force_cyclos_password(self, password) -> None:
         for record in self:
             # TODO: need to stock password type id from cyclos API and replace -4307382460900696903
             data = {
@@ -179,7 +193,7 @@ class ResPartnerBackend(models.Model):
                 "forceChange": False,
             }
             try:
-                record.alt_currency_id.cyclos_rest_call(
+                record.alt_currency_id._cyclos_rest_call(
                     "POST",
                     "/{}/passwords/{}/change".format(
                         record.cyclos_id,
@@ -208,10 +222,10 @@ class ResPartnerBackend(models.Model):
                 else:
                     raise
 
-    def cyclos_create_user_token(self, api_login, api_password):
+    def _cyclos_create_user_token(self, api_login, api_password):
         self.ensure_one()
         for record in self:
-            res = record.alt_currency_id.cyclos_rest_call(
+            res = record.alt_currency_id._cyclos_rest_call(
                 "POST",
                 "/auth/session",
                 data={"timeoutInSeconds": 90000},
@@ -223,9 +237,9 @@ class ResPartnerBackend(models.Model):
             return data.get("sessionToken", False)
         return None
 
-    def cyclos_remove_user_token(self, api_login, api_password) -> None:
+    def _cyclos_remove_user_token(self, api_login, api_password) -> None:
         for record in self:
-            res = record.alt_currency_id.cyclos_rest_call(
+            res = record.alt_currency_id._cyclos_rest_call(
                 "DELETE",
                 "/auth/session",
                 api_login=api_login,
@@ -233,10 +247,10 @@ class ResPartnerBackend(models.Model):
             )
             _logger.debug(f"res: {res.text}")
 
-    def credit_wallet(self, amount=0):
+    def _credit_wallet(self, amount=0):
         """Send credit request to the financial backend."""
         self.ensure_one()
-        res = super().credit_wallet(amount)
+        res = super()._credit_wallet(amount)
         if self.type != "cyclos":
             return res
 
@@ -247,7 +261,7 @@ class ResPartnerBackend(models.Model):
             "type": "debit.toPro" if self.partner_id.is_company else "debit.toUser",
         }
         _logger.debug(f"data: {data}")
-        response = self.alt_currency_id.cyclos_rest_call(
+        response = self.alt_currency_id._cyclos_rest_call(
             "POST",
             "/system/payments",
             data=data,
@@ -266,9 +280,9 @@ class ResPartnerBackend(models.Model):
             ]
         return data
 
-    def get_wallet_balance(self):
+    def _get_wallet_balance(self):
         self.ensure_one()
-        res = super().get_wallet_balance()
+        res = super()._get_wallet_balance()
         if self.type != "cyclos":
             return res
         try:
