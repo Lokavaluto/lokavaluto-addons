@@ -4,7 +4,7 @@
     "author": "Lokavaluto",
     "website": "https://lokavaluto.fr",
     "category": "Website",
-    "version": "16.0.1.4.1",
+    "version": "16.0.1.4.2",
     "licence": "AGPL-3",
     # any module necessary for this one to work correctly
     "depends": [
@@ -24,6 +24,7 @@
     # always loaded
     "data": [
         "security/wallets_security.xml",
+        "security/ir_rule.xml",
         "wizards/create_credit_request.xml",
         "views/account_invoice.xml",
         "views/res_partner.xml",

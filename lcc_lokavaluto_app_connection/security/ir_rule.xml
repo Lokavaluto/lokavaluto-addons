@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <data>
+        <!--
+            Credit and debit requests are readable by every user (access
+            rights without group).  Portal and public users only read
+            their own: those of their wallets, and the top-ups they asked
+            for.  The API reads the others as superuser where needed.
+        -->
+        <record id="credit_request_portal_own_rule" model="ir.rule">
+            <field name="name">credit_request: portal/public: own requests only</field>
+            <field name="model_id" ref="model_credit_request" />
+            <field name="domain_force">['|', ('wallet_id.partner_id', '=', user.partner_id.id), ('requester_id', '=', user.partner_id.id)]</field>
+            <field name="groups" eval="[(4, ref('base.group_portal')), (4, ref('base.group_public'))]" />
+        </record>
+
+        <record id="debit_request_portal_own_rule" model="ir.rule">
+            <field name="name">debit_request: portal/public: own requests only</field>
+            <field name="model_id" ref="model_debit_request" />
+            <field name="domain_force">[('wallet_id.partner_id', '=', user.partner_id.id)]</field>
+            <field name="groups" eval="[(4, ref('base.group_portal')), (4, ref('base.group_public'))]" />
+        </record>
+    </data>
+</odoo>

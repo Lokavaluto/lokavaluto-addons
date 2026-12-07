@@ -110,6 +110,10 @@ class TestPartnerServiceCreditRequests(TransactionComponentCase):
         )
 
     def test_credit_requests_service(self):
+        ## Listing pending credit requests requires the right to validate them.
+        self.user.groups_id = [
+            (4, self.env.ref("lcc_lokavaluto_app_connection.group_wallet_full_manager").id)
+        ]
         collection = (
             self.env["lokavaluto.private.services"].with_user(self.user).browse(1)
         )

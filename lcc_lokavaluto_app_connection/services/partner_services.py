@@ -14,6 +14,9 @@ from odoo.addons.component.core import Component
 
 _logger = logging.getLogger(__name__)
 
+VALIDATE_CREDIT_REQUEST = "validate-credit-request"
+WALLET_FULL_MANAGER = "lcc_lokavaluto_app_connection.group_wallet_full_manager"
+
 
 def _recipient_order_normalize(order):
     """Filters API's order to res.partner.backend order."""
@@ -79,11 +82,24 @@ class PartnerService(Component):
         input_param=Datamodel("partner.credit.requests.get.param"),
     )
     def credit_requests(self, partner_credit_requests_get_param):
-        ResPartnerBackend = self.env["res.partner.backend"]
-        backend_keys = set(self.env.user.partner_id.backends()) & set(
+        """Return the pending top-ups of the requested currencies.
+
+        Only to those who may validate them: wallet full managers, and
+        on each currency the holders of a wallet allowed to validate
+        credit requests.  Other currencies are left out.
+        """
+        partner = self.env.user.partner_id
+        backend_keys = set(partner.backends()) & set(
             partner_credit_requests_get_param.backend_keys,
         )
         currency_uris = transform_backend_keys_in_currency_uris(backend_keys)
+        if not self.env.user.has_group(WALLET_FULL_MANAGER):
+            validator_uris = {
+                wallet.alt_currency_id.uri
+                for wallet in partner.lcc_backend_ids
+                if VALIDATE_CREDIT_REQUEST in wallet.get_authorized_actions()
+            }
+            currency_uris = [uri for uri in currency_uris if uri in validator_uris]
 
         # Retrieve all the credit requests of the requested currencies
         credit_requests = (
@@ -94,7 +110,9 @@ class PartnerService(Component):
                     ("alt_currency_id.uri", "in", currency_uris),
                     ("state", "in", ["pending"]),
                 ],
-                order="create_date desc",
+                ## Requests created in one transaction share their
+                ## ``create_date``: the id orders them.
+                order="create_date desc, id desc",
             )
         )
         # Retrieve credit requests data
@@ -203,8 +221,14 @@ class PartnerService(Component):
         input_param=Datamodel("partner.validate.credit.requests.param"),
     )
     def validate_credit_requests(self, partner_credit_requests_get_param) -> bool:
-        request_ids = partner_credit_requests_get_param.ids
-        requests = self.env["credit.request"].search([("id", "in", request_ids)])
+        request_ids = set(partner_credit_requests_get_param.ids)
+        requests = self.env["credit.request"].search(
+            [("id", "in", list(request_ids))]
+        )
+        ## Requests out of the caller's reach are refused, not skipped.
+        missing = request_ids - set(requests.ids)
+        if missing:
+            raise MissingError(f"Credit requests not found: {sorted(missing)}")
         requests.validate()
         return True
 
@@ -219,7 +243,10 @@ class PartnerService(Component):
         """
         txs_list = params.transactions
         res = {}
-        DebitRequest = self.env["debit.request"]
+        ## A wallet history shows transactions of other members too (e.g.
+        ## reconversions received by the safe wallet): their debit requests
+        ## are read as superuser, only their state is returned.
+        DebitRequest = self.env["debit.request"].sudo()
         for tx_id in txs_list:
             ## tx_id are expected to be like these:
             ##   cyclos://cyclos.mydomain.org:80/tx/-12039473747344
