@@ -11,7 +11,15 @@ from werkzeug.exceptions import NotFound
 from odoo import _, fields, models
 from odoo.exceptions import UserError
 
-from .cyclos_user_field import CYCLOS_BASIC_USER_FIELDS, leaf_paths, watched_path
+from .cyclos_user_field import (
+    ADDRESS_CONFIGURABLE_FIELDS,
+    ADDRESS_LOCATION_FIELDS,
+    ADDRESS_PREFIX,
+    CYCLOS_BASIC_USER_FIELDS,
+    leaf_paths,
+    split_cyclos_values,
+    watched_path,
+)
 
 _logger = logging.getLogger(__name__)
 
@@ -400,11 +408,13 @@ class AlternativeCurrency(models.Model):
         self.env["res.partner.backend"]._cyclos_watch_user_values_depends()
 
     def _cyclos_user_payload(self, values, user):
-        """Return the Cyclos ``user`` object with ``values`` applied.
+        """Return the Cyclos ``user`` object with the fields of the user in
+        ``values`` applied; those of its address are sent apart.
 
         Basic fields (name, login, e-mail) are keys of the user; the others
         are its custom fields.
         """
+        values, _address = split_cyclos_values(values)
         custom = {k: v for k, v in values.items() if k not in CYCLOS_BASIC_USER_FIELDS}
         basic = {k: v for k, v in values.items() if k in CYCLOS_BASIC_USER_FIELDS}
         return {
@@ -413,17 +423,97 @@ class AlternativeCurrency(models.Model):
             "customValues": {**user.get("customValues", {}), **custom},
         }
 
-    def _cyclos_check_editable(self, values, field_actions, holder):
-        """Refuse ``values`` holding fields Cyclos does not let Odoo set.
+    def _cyclos_address_payload(self, address_values, address, holder):
+        """Return the Cyclos ``address`` object with the address fields
+        ``address_values`` applied.
 
-        Cyclos silently ignores such fields: ``field_actions`` is the
-        ``profileFieldActions`` of its ``data-for-new`` or ``data-for-edit``
-        answer.
+        The position is set when the latitude and the longitude are both
+        given; when both are empty it is removed, and Cyclos locates the
+        address itself.
         """
+        payload = {
+            **address,
+            **{
+                name: value
+                for name, value in address_values.items()
+                if name not in ADDRESS_LOCATION_FIELDS
+            },
+        }
+        latitude, longitude = (address_values.get(name) for name in ADDRESS_LOCATION_FIELDS)
+        if latitude is None and longitude is None:
+            return payload
+        if bool(latitude) != bool(longitude):
+            raise UserError(
+                _(
+                    "The address of %(holder)s needs both a latitude and a "
+                    "longitude, or neither: map both %(latitude)s and "
+                    "%(longitude)s in the Cyclos user fields of %(currency)s."
+                )
+                % {
+                    "holder": holder,
+                    "latitude": ADDRESS_PREFIX + ADDRESS_LOCATION_FIELDS[0],
+                    "longitude": ADDRESS_PREFIX + ADDRESS_LOCATION_FIELDS[1],
+                    "currency": self.display_name,
+                }
+            )
+        if not latitude:
+            payload["location"] = None
+            return payload
+        try:
+            payload["location"] = {
+                "latitude": float(latitude),
+                "longitude": float(longitude),
+            }
+        except ValueError as e:
+            raise UserError(
+                _("The position of the address of %(holder)s is not a number: %(error)s")
+                % {"holder": holder, "error": e}
+            ) from e
+        return payload
+
+    def _cyclos_check_editable(self, values, field_actions, holder, address_configuration=None):
+        """Refuse ``values`` holding fields Cyclos would not set.
+
+        Cyclos silently ignores fields its permissions do not let Odoo set:
+        ``field_actions`` is the ``profileFieldActions`` of its
+        ``data-for-new`` or ``data-for-edit`` answer. It empties the fields
+        of an address that its address configuration does not use:
+        ``address_configuration`` is the configuration (``enabledFields``)
+        of the address Odoo sends, ``None`` when it sends none, the fields
+        of the address being then left out.
+        """
+        user_values, address_values = split_cyclos_values(values)
+        if address_configuration is None:
+            address_values = {}
+        else:
+            enabled = set(address_configuration["enabledFields"])
+            disabled = sorted(
+                ADDRESS_PREFIX + name
+                for name in address_values
+                if name in ADDRESS_CONFIGURABLE_FIELDS and name not in enabled
+            )
+            if disabled:
+                raise UserError(
+                    _(
+                        "The Cyclos addresses of the user of %(holder)s do not "
+                        "use %(fields)s: Cyclos would empty them. Remove them "
+                        "from the Cyclos user fields of %(currency)s, or use "
+                        "them in the address configuration of Cyclos."
+                    )
+                    % {
+                        "holder": holder,
+                        "fields": ", ".join(disabled),
+                        "currency": self.display_name,
+                    }
+                )
+        address_editable = field_actions.get("address", {}).get("edit")
         refused = sorted(
-            name
-            for name in values
-            if not field_actions.get(name, {}).get("edit")
+            [
+                name
+                for name in user_values
+                if not field_actions.get(name, {}).get("edit")
+            ]
+            + ([] if address_editable else [ADDRESS_PREFIX + name for name in address_values])
         )
         if not refused:
             return
