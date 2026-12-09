@@ -7,8 +7,35 @@ from odoo import _, api, fields, models
 from odoo.exceptions import UserError, ValidationError
 from odoo.tools.safe_eval import safe_eval
 
-## Fields of the Cyclos user itself; all other keys are custom fields.
+## Fields of the Cyclos user itself; keys starting with ``ADDRESS_PREFIX``
+## are fields of its default address; all other keys are custom fields.
 CYCLOS_BASIC_USER_FIELDS = ("name", "username", "email")
+ADDRESS_PREFIX = "address."
+## Fields of a Cyclos address that a line can give, as ``address.<field>``.
+## Cyclos only keeps those of its address configuration (``enabledFields``)
+## among ``ADDRESS_CONFIGURABLE_FIELDS``.
+ADDRESS_CONFIGURABLE_FIELDS = (
+    "addressLine1",
+    "addressLine2",
+    "street",
+    "buildingNumber",
+    "complement",
+    "zip",
+    "poBox",
+    "neighborhood",
+    "city",
+    "region",
+    "country",
+)
+ADDRESS_LOCATION_FIELDS = ("location.latitude", "location.longitude")
+ADDRESS_FIELDS = ("name", *ADDRESS_CONFIGURABLE_FIELDS, *ADDRESS_LOCATION_FIELDS)
+## Address that Odoo creates for a Cyclos user: the member chooses whether
+## other members see it.
+NEW_CYCLOS_ADDRESS = {"defaultAddress": True, "hidden": True}
+## Basic profile fields of Cyclos users that a line cannot give: phones and
+## images have their own resources, Cyclos generates account numbers, and
+## the address is given field by field.
+UNMAPPABLE_BASIC_FIELDS = ("phone", "image", "accountNumber", "address")
 ## Prefix that makes a mapping value a Python expression in all cases.
 EXPRESSION_PREFIX = "="
 ## Name of the wallet in mapping expressions.
@@ -111,6 +138,18 @@ def to_cyclos_text(value):
     raise ValueError("Cyclos cannot receive a value of type %s" % type(value).__name__)
 
 
+def split_cyclos_values(values):
+    """Return the Cyclos user fields ``values`` split in the fields of the
+    user, and the fields of its default address (without prefix)."""
+    user = {k: v for k, v in values.items() if not k.startswith(ADDRESS_PREFIX)}
+    address = {
+        k[len(ADDRESS_PREFIX) :]: v
+        for k, v in values.items()
+        if k.startswith(ADDRESS_PREFIX)
+    }
+    return user, address
+
+
 def dump_cyclos_values(values):
     """Return the computed Cyclos user fields ``values`` as stored on the
     wallet: equal values always give the same text."""
@@ -181,7 +220,9 @@ class CyclosUserField(models.Model):
         string="Cyclos field",
         required=True,
         help="Internal name of the field of the Cyclos user: ``name``, "
-        "``username``, ``email``, or a custom field.",
+        "``username``, ``email``, a custom field, or ``address.<field>`` for "
+        "a field of its default address (``address.city``, "
+        "``address.location.latitude``...).",
     )
     value = fields.Char(
         string="Value",
@@ -198,6 +239,37 @@ class CyclosUserField(models.Model):
         "user of a group, a line naming the group replaces the line of the "
         "same Cyclos field for all groups.",
     )
+
+    @api.constrains("name")
+    def _check_cyclos_field(self):
+        """Refuse Cyclos fields that Odoo cannot set through the lines."""
+        for line in self:
+            if line.name in UNMAPPABLE_BASIC_FIELDS:
+                raise ValidationError(
+                    _(
+                        "Odoo cannot set the field %(field)s of Cyclos users: "
+                        "phones, images and account numbers are not sent, and "
+                        "the address is given field by field (%(address)s)."
+                    )
+                    % {
+                        "field": line.name,
+                        "address": ", ".join(ADDRESS_PREFIX + f for f in ADDRESS_FIELDS),
+                    }
+                )
+            if (
+                line.name.startswith(ADDRESS_PREFIX)
+                and line.name[len(ADDRESS_PREFIX) :] not in ADDRESS_FIELDS
+            ):
+                raise ValidationError(
+                    _(
+                        "%(field)s is not a field of Cyclos addresses: use one "
+                        "of %(address)s."
+                    )
+                    % {
+                        "field": line.name,
+                        "address": ", ".join(ADDRESS_PREFIX + f for f in ADDRESS_FIELDS),
+                    }
+                )
 
     @api.constrains("currency_id", "name", "group_ids")
     def _check_one_line_per_group(self):

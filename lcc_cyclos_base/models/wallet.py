@@ -12,7 +12,12 @@ from odoo.exceptions import UserError
 
 from odoo.addons.lcc_lokavaluto_app_connection import tools
 
-from .cyclos_user_field import dump_cyclos_values, watched_path
+from .cyclos_user_field import (
+    NEW_CYCLOS_ADDRESS,
+    dump_cyclos_values,
+    split_cyclos_values,
+    watched_path,
+)
 from .res_partner import CYCLOS_LOGIN_PRINCIPAL_TYPE
 
 _logger = logging.getLogger(__name__)
@@ -579,20 +584,30 @@ class ResPartnerBackend(models.Model):
         self._check_cyclos_wallet_write_access()
         for record in self:
             currency = record.alt_currency_id
+            holder = record.partner_id.display_name
             values = currency._cyclos_user_values(record)
+            user_values, address_values = split_cyclos_values(values)
             res = currency._cyclos_rest_call(
                 "GET", f"/users/{record.cyclos_id}/data-for-edit"
             )
             edit_data = json.loads(res.text)
+            address_request = record._cyclos_address_request(address_values)
+            ## Everything is checked before anything is sent.
             currency._cyclos_check_editable(
-                values, edit_data["profileFieldActions"], record.partner_id.display_name
+                values,
+                edit_data["profileFieldActions"],
+                holder,
+                address_request and address_request[3],
             )
-            user = edit_data["user"]
-            currency._cyclos_rest_call(
-                "PUT",
-                f"/users/{record.cyclos_id}",
-                data=currency._cyclos_user_payload(values, user),
-            )
+            if user_values:
+                currency._cyclos_rest_call(
+                    "PUT",
+                    f"/users/{record.cyclos_id}",
+                    data=currency._cyclos_user_payload(values, edit_data["user"]),
+                )
+            if address_request:
+                method, entrypoint, address, _configuration = address_request
+                currency._cyclos_rest_call(method, entrypoint, data=address)
             record.write(
                 {
                     "cyclos_user_values_sent": dump_cyclos_values(values),
@@ -600,6 +615,66 @@ class ResPartnerBackend(models.Model):
                     "cyclos_user_sync_error": False,
                 }
             )
+
+    def _cyclos_address_request(self, address_values):
+        """Return how to send the address fields ``address_values`` of the
+        Cyclos user of the wallet: ``(method, entrypoint, address,
+        configuration)``, where ``configuration`` is the address
+        configuration of Cyclos for this user (``enabledFields``...).
+
+        Odoo updates the default address of the user, keeping its fields
+        that are not mapped; it creates one, hidden, when the user has no
+        address and a field has a value. ``None`` when there is nothing to
+        send.
+        """
+        self.ensure_one()
+        if not address_values:
+            return None
+        currency = self.alt_currency_id
+        holder = self.partner_id.display_name
+        listing = json.loads(
+            currency._cyclos_rest_call(
+                "GET", f"/{self.cyclos_id}/addresses/list-data"
+            ).text
+        )
+        addresses = listing.get("addresses") or []
+        defaults = [address for address in addresses if address.get("defaultAddress")]
+        if addresses and len(defaults) != 1:
+            raise UserError(
+                _(
+                    "Cyclos gives the user of %(holder)s %(count)s default "
+                    "addresses: Odoo cannot tell which address to update."
+                )
+                % {"holder": holder, "count": len(defaults)}
+            )
+        if defaults:
+            address_id = defaults[0]["id"]
+            data = json.loads(
+                currency._cyclos_rest_call(
+                    "GET", f"/addresses/{address_id}/data-for-edit"
+                ).text
+            )
+            return (
+                "PUT",
+                f"/addresses/{address_id}",
+                currency._cyclos_address_payload(address_values, data["address"], holder),
+                data,
+            )
+        if not any(address_values.values()):
+            return None
+        data = json.loads(
+            currency._cyclos_rest_call(
+                "GET", f"/{self.cyclos_id}/addresses/data-for-new"
+            ).text
+        )
+        return (
+            "POST",
+            f"/{self.cyclos_id}/addresses",
+            currency._cyclos_address_payload(
+                address_values, {**(data.get("address") or {}), **NEW_CYCLOS_ADDRESS}, holder
+            ),
+            data,
+        )
 
     def _cyclos_sync_user_fields_recording_errors(self):
         """Send the Cyclos user fields, recording a failure on the wallet.

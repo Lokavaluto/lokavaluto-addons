@@ -8,7 +8,7 @@ import requests
 from odoo import _, models
 from odoo.exceptions import UserError
 
-from .cyclos_user_field import dump_cyclos_values
+from .cyclos_user_field import NEW_CYCLOS_ADDRESS, dump_cyclos_values, split_cyclos_values
 
 _logger = logging.getLogger(__name__)
 
@@ -161,6 +161,8 @@ class ResPartner(models.Model):
                     }
                 )
             )
+            _user_values, address_values = split_cyclos_values(values)
+            send_address = any(address_values.values())
             if values:
                 new_data = json.loads(
                     alt_currency_id._cyclos_rest_call(
@@ -169,9 +171,18 @@ class ResPartner(models.Model):
                     ).text
                 )
                 alt_currency_id._cyclos_check_editable(
-                    values, new_data["profileFieldActions"], record.display_name
+                    values,
+                    new_data["profileFieldActions"],
+                    record.display_name,
+                    new_data["addressConfiguration"] if send_address else None,
                 )
             data = alt_currency_id._cyclos_user_payload(values, data)
+            if send_address:
+                data["addresses"] = [
+                    alt_currency_id._cyclos_address_payload(
+                        address_values, NEW_CYCLOS_ADDRESS, record.display_name
+                    )
+                ]
             try:
                 res = alt_currency_id._cyclos_rest_call(
                     "POST",
