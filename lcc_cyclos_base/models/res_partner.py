@@ -106,13 +106,13 @@ class ResPartner(models.Model):
                         "partner": record.display_name,
                     }
                 )
-            group = rule.cyclos_group
+            group = rule.cyclos_group_id
             password = temporary_password()
             data = {
                 "username": record.id,
                 "name": record.name,
                 "email": record.email,
-                "group": group,
+                "group": group.reference(),
                 ## Cyclos needs a value for each password type set at
                 ## registration before it accepts to skip its activation
                 ## e-mail. Marked as to be changed, it lets a session
@@ -156,6 +156,7 @@ class ResPartner(models.Model):
                     {
                         "partner_id": record.id,
                         "alt_currency_id": alt_currency_id.id,
+                        "cyclos_group_id": group.id,
                         "type": "cyclos",
                     }
                 )
@@ -163,7 +164,8 @@ class ResPartner(models.Model):
             if values:
                 new_data = json.loads(
                     alt_currency_id._cyclos_rest_call(
-                        "GET", f"/users/data-for-new?{urlencode({'group': group})}"
+                        "GET",
+                        f"/users/data-for-new?{urlencode({'group': group.reference()})}",
                     ).text
                 )
                 alt_currency_id._cyclos_check_editable(
@@ -200,6 +202,7 @@ class ResPartner(models.Model):
                         if data.get("user", False)
                         else "",
                         "cyclos_login": cyclos_login(data),
+                        "cyclos_group_id": group.id,
                         "cyclos_status": data.get("status", ""),
                         "name": "cyclos:{}".format(data.get("user")["id"]),
                         "type": "cyclos",

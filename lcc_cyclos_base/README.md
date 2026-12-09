@@ -46,16 +46,29 @@ match the Lokavaluto Cyclos configuration):
   ``-4307382460900696903``; the internal name, e.g. ``login``, also
   works).
 
+### Cyclos groups
+
+The ``Cyclos groups`` of the currency list the groups of the Cyclos
+users. The ``Load groups from Cyclos`` button adds the groups in which
+Cyclos lets Odoo register users (``GET
+/api/users/groups-for-registration``) and brings their labels up to
+date. Cyclos designates a group by its internal name, or by its id when
+it has none.
+
+Odoo records the group of the user of each wallet (``Cyclos group`` of
+the wallet): the group it creates the user in, then the group it reads
+from Cyclos (``GET /api/{user}/group``) each time before sending the
+fields of the user, since a Cyclos administrator may have moved the
+user. A group that Odoo did not know yet is added to the list.
+
 ### Cyclos group of new wallets
 
 The ``Cyclos groups of new wallets`` rules of the currency choose the
 Cyclos group in which Odoo creates the user of a new wallet. Each rule
 has a priority, a domain on the holder (the contact of the wallet) and
-the internal name of a Cyclos group (``GET
-/api/users/groups-for-registration`` lists the available ones). Odoo
-uses the first active rule, by priority, whose domain matches the
-holder; it refuses to create the wallet when no rule matches. For
-instance:
+one of the Cyclos groups of the currency. Odoo uses the first active
+rule, by priority, whose domain matches the holder; it refuses to create
+the wallet when no rule matches. For instance:
 
 - priority 5, holders ``[('category_id.name', '=', 'Association')]``:
   group ``associations``;
@@ -73,6 +86,11 @@ Updating the module to version 16.0.1.5.0 replaces the former ``Cyclos
 group of person wallets`` / ``... company wallets`` settings of each
 Cyclos currency by two rules, ``Persons`` and ``Companies``, giving the
 same groups.
+
+Updating the module to version 16.0.1.7.0 points each rule to the group
+of its currency it named, adding the group to the list if needed: an
+internal name, or an id when the name was a number. ``Load groups from
+Cyclos`` then completes these groups with their Cyclos id and label.
 
 ### Fields of Cyclos users
 

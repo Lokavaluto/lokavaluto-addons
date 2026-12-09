@@ -33,6 +33,7 @@ def migrate(cr, version):
             f"WHERE engine = 'cyclos' AND coalesce(trim({column}), '') != ''"
         )
         rows = cr.fetchall()
+        currencies = env["res.alt.currency"]
         env["cyclos.group.rule"].create(
             [
                 {
@@ -40,7 +41,9 @@ def migrate(cr, version):
                     "name": name,
                     "sequence": sequence,
                     "partner_domain": domain,
-                    "cyclos_group": group.strip(),
+                    "cyclos_group_id": currencies.browse(currency_id)
+                    ._cyclos_group_for_reference(group.strip())
+                    .id,
                 }
                 for currency_id, group in rows
             ]

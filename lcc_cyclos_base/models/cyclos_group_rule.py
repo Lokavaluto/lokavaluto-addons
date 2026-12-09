@@ -39,20 +39,24 @@ class CyclosGroupRule(models.Model):
         help="Domain on the holder (contact) of the new wallet.",
         tracking=True,
     )
-    cyclos_group = fields.Char(
+    cyclos_group_id = fields.Many2one(
+        "cyclos.group",
         string="Cyclos group",
         required=True,
-        help="Internal name of the Cyclos group in which Odoo creates the "
-        "user (``GET /api/users/groups-for-registration`` lists them).",
+        ondelete="restrict",
+        domain="[('alt_currency_id', '=', alt_currency_id)]",
+        help="Cyclos group in which Odoo creates the user, among the groups "
+        "of the currency.",
         tracking=True,
     )
 
-    @api.constrains("partner_domain", "cyclos_group")
+    @api.constrains("partner_domain", "cyclos_group_id", "alt_currency_id")
     def _check_rule(self):
         for rule in self:
-            if not rule.cyclos_group.strip():
+            if rule.cyclos_group_id.alt_currency_id != rule.alt_currency_id:
                 raise ValidationError(
-                    _("The Cyclos group of rule %s is empty.") % rule.name
+                    _("The Cyclos group of rule %s is not a group of its currency.")
+                    % rule.name
                 )
             try:
                 self.env["res.partner"].sudo().search(rule._partner_domain(), limit=1)

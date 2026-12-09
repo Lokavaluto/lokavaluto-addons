@@ -15,6 +15,9 @@ from .cyclos_user_field import CYCLOS_BASIC_USER_FIELDS, leaf_paths, watched_pat
 
 _logger = logging.getLogger(__name__)
 
+## Cyclos ids are numbers, internal names are not.
+CYCLOS_ID_PATTERN = re.compile(r"^-?[0-9]+$")
+
 
 class AlternativeCurrency(models.Model):
     """An alternative currency is a currency managed by Odoo on a external financial backend.
@@ -108,6 +111,16 @@ class AlternativeCurrency(models.Model):
         tracking=True,
     )
 
+    cyclos_group_ids = fields.One2many(
+        "cyclos.group",
+        "alt_currency_id",
+        string="Cyclos groups",
+        help="Groups of the users of the Cyclos server, loaded from Cyclos.",
+        ## Readable by the users who can read the groups: the currency
+        ## stays readable by all.
+        groups="base.group_user",
+    )
+
     cyclos_group_rule_ids = fields.One2many(
         "cyclos.group.rule",
         "alt_currency_id",
@@ -176,6 +189,58 @@ class AlternativeCurrency(models.Model):
         return next(
             (rule for rule in rules if rule._matching_partners(partner)),
             rules.browse(),
+        )
+
+    def cyclos_load_groups(self):
+        """Add the groups in which Cyclos lets Odoo register users to the
+        groups of the currency, and bring their labels up to date."""
+        self.ensure_one()
+        ## The groups are written as superuser: only those who may change the
+        ## currency may load them.
+        self.check_access_rights("write")
+        self.check_access_rule("write")
+        groups = json.loads(
+            self._cyclos_rest_call("GET", "/users/groups-for-registration").text
+        )
+        for group in groups:
+            self._cyclos_group(group)
+
+    def _cyclos_group(self, cyclos_group):
+        """Return the group of the currency for ``cyclos_group``, a group as
+        Cyclos returns it (``id``, ``internalName``, ``name``), adding it or
+        bringing it up to date."""
+        self.ensure_one()
+        Group = self.env["cyclos.group"].sudo()
+        internal_name = cyclos_group.get("internalName") or False
+        values = {
+            "cyclos_id": cyclos_group["id"],
+            "internal_name": internal_name,
+            "name": cyclos_group.get("name") or internal_name or cyclos_group["id"],
+        }
+        domain = [("alt_currency_id", "=", self.id)]
+        group = Group.search(domain + [("cyclos_id", "=", cyclos_group["id"])])
+        if not group and internal_name:
+            group = Group.search(
+                domain + [("internal_name", "=", internal_name), ("cyclos_id", "=", False)]
+            )
+        if not group:
+            return Group.create({**values, "alt_currency_id": self.id})
+        changed = {name: value for name, value in values.items() if group[name] != value}
+        if changed:
+            group.write(changed)
+        return group
+
+    def _cyclos_group_for_reference(self, reference):
+        """Return the group of the currency that Cyclos designates by
+        ``reference`` (an internal name, or the id of a group without
+        one), adding it if Odoo does not know it."""
+        self.ensure_one()
+        Group = self.env["cyclos.group"].sudo()
+        is_id = bool(CYCLOS_ID_PATTERN.match(reference))
+        key = "cyclos_id" if is_id else "internal_name"
+        group = Group.search([("alt_currency_id", "=", self.id), (key, "=", reference)])
+        return group or Group.create(
+            {"alt_currency_id": self.id, "name": reference, key: reference}
         )
 
     def get_cyclos_server_domain(self):

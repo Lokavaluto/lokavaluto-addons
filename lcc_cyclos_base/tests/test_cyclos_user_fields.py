@@ -8,7 +8,11 @@ from odoo.exceptions import UserError
 from odoo.tests.common import TransactionCase
 from odoo.tools import mute_logger
 
+from .test_res_alt_currency import add_group_rule
+
 REQUEST_PATH = "odoo.addons.lcc_cyclos_base.models.res_alt_currency.requests.request"
+## Cyclos group of the users of the fake Cyclos, as Cyclos returns it.
+MEMBERS = {"id": "100", "internalName": "members", "name": "Members"}
 
 
 class FakeCyclosUsers:
@@ -17,8 +21,11 @@ class FakeCyclosUsers:
     ``edit_data`` maps a Cyclos user id to the ``user`` object that
     ``GET /users/{id}/data-for-edit`` returns; ``refuse`` lists the user
     ids whose update Cyclos refuses; ``editable`` lists the fields Cyclos
-    lets Odoo set, when creating or editing a user; ``unreachable``
-    makes every call fail as when Cyclos cannot be reached.
+    lets Odoo set, when creating or editing a user; ``groups`` maps a
+    Cyclos user id to its group, as ``GET /{user}/group`` returns it
+    (``MEMBERS`` for the others); ``registration_groups`` is the answer of
+    ``GET /users/groups-for-registration``; ``unreachable`` makes every
+    call fail as when Cyclos cannot be reached.
     """
 
     def __init__(
@@ -26,10 +33,14 @@ class FakeCyclosUsers:
         edit_data=None,
         refuse=(),
         editable=("name", "username", "email", "city", "other"),
+        groups=None,
+        registration_groups=(),
         unreachable=False,
     ):
         self.edit_data = edit_data or {}
         self.refuse = set(refuse)
+        self.groups = groups or {}
+        self.registration_groups = list(registration_groups)
         self.unreachable = unreachable
         self.field_actions = {name: {"edit": True} for name in editable}
         self.calls = []
@@ -45,6 +56,12 @@ class FakeCyclosUsers:
         self.calls.append((method, url, kwargs))
         if self.unreachable:
             raise requests.exceptions.ConnectionError("Cyclos is unreachable")
+        if url.endswith("/users/groups-for-registration"):
+            return MagicMock(text=json.dumps(self.registration_groups))
+        if url.endswith("/group"):
+            user_id = url.rsplit("/", 2)[1]
+            group = self.groups.get(user_id, MEMBERS)
+            return MagicMock(text=json.dumps({"group": group, "status": "active"}))
         if url.endswith("/data-for-edit"):
             user_id = url.split("/users/")[1].split("/")[0]
             return MagicMock(
@@ -84,7 +101,7 @@ class CyclosUserFieldsCase(TransactionCase):
         unit_product = self.env.ref(
             "lcc_lokavaluto_app_connection.product_product_numeric_lcc"
         ).sudo()
-        return self.env["res.alt.currency"].create(
+        currency = self.env["res.alt.currency"].create(
             {
                 "name": "Currency A",
                 "ident": "currencyA",
@@ -95,15 +112,14 @@ class CyclosUserFieldsCase(TransactionCase):
                 "cyclos_server_login": "611424",
                 "cyclos_server_password": "secret",
                 "cyclos_web_url": "https://cyclos.example.test",
-                "cyclos_group_rule_ids": [
-                    (0, 0, {"name": "Everyone", "cyclos_group": "members"})
-                ],
                 "cyclos_user_field_ids": [
                     (0, 0, {"name": name, "value": value})
                     for name, value in (mapping or {}).items()
                 ],
             }
         )
+        add_group_rule(currency)
+        return currency
 
     def _wallet(self, currency, cyclos_id="1234", **partner_values):
         partner = self.env["res.partner"].create(
@@ -123,6 +139,7 @@ class CyclosUserFieldsCase(TransactionCase):
                 "cyclos_id": cyclos_id,
                 "cyclos_login": "868256",
                 "cyclos_status": "active",
+                "cyclos_group_id": currency._cyclos_group(MEMBERS).id,
             }
         )
 

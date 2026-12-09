@@ -71,6 +71,15 @@ class ResPartnerBackend(models.Model):
         tracking=True,
     )
     cyclos_status = fields.Char(string="Cyclos Status", tracking=True)
+    cyclos_group_id = fields.Many2one(
+        "cyclos.group",
+        string="Cyclos group",
+        copy=False,
+        tracking=True,
+        help="Group of the Cyclos user of this wallet, as Odoo last read it: "
+        "when it creates the user, and from Cyclos before sending the fields "
+        "of the user.",
+    )
     cyclos_initial_password = fields.Char(
         string="Cyclos temporary password",
         help="Password Odoo gave the Cyclos user at creation, kept until "
@@ -540,6 +549,29 @@ class ResPartnerBackend(models.Model):
                 )
 
     def cyclos_sync_user_fields(self) -> None:
+        """Read the group of each Cyclos user, then send to Cyclos the fields
+        of the user computed by the mapping of the currency; the fields not
+        mapped keep their Cyclos value."""
+        ## Before reading the group: that already calls Cyclos as its
+        ## administrator.
+        self._check_cyclos_wallet_write_access()
+        self._cyclos_read_group()
+        self._cyclos_send_user_fields()
+
+    def _cyclos_read_group(self) -> None:
+        """Record the group that Cyclos gives the user of each wallet: an
+        administrator of Cyclos may have moved the user since Odoo last
+        read it."""
+        for wallet in self:
+            currency = wallet.alt_currency_id
+            membership = json.loads(
+                currency._cyclos_rest_call("GET", f"/{wallet.cyclos_id}/group").text
+            )
+            group = currency._cyclos_group(membership["group"])
+            if wallet.cyclos_group_id != group:
+                wallet.cyclos_group_id = group
+
+    def _cyclos_send_user_fields(self) -> None:
         """Send to Cyclos the fields of its user computed by the mapping of
         the currency; the fields not mapped keep their Cyclos value."""
         self._check_cyclos_wallet_write_access()
@@ -577,18 +609,30 @@ class ResPartnerBackend(models.Model):
         being unreachable for instance (they stay to send).
         """
         self.ensure_one()
+        ## The group read is kept even when Cyclos refuses the values.
+        try:
+            with self.env.cr.savepoint():
+                self._cyclos_read_group()
+        except Exception as e:
+            return self._cyclos_record_sync_error(
+                e, CYCLOS_USER_SYNC_FAILED, self.cyclos_user_values_refused
+            )
         values = self.cyclos_user_values
         try:
             with self.env.cr.savepoint():
-                self.cyclos_sync_user_fields()
+                self._cyclos_send_user_fields()
         except (UserError, ValueError) as e:
-            outcome, refused = CYCLOS_USER_SYNC_REFUSED, values
-            error = e
+            return self._cyclos_record_sync_error(e, CYCLOS_USER_SYNC_REFUSED, values)
         except Exception as e:
-            outcome, refused = CYCLOS_USER_SYNC_FAILED, self.cyclos_user_values_refused
-            error = e
-        else:
-            return None
+            return self._cyclos_record_sync_error(
+                e, CYCLOS_USER_SYNC_FAILED, self.cyclos_user_values_refused
+            )
+        return None
+
+    def _cyclos_record_sync_error(self, error, outcome, refused):
+        """Record on the wallet that sending its Cyclos user fields failed
+        with ``error``, ``refused`` being the values refused; return
+        ``outcome``."""
         _logger.warning("Cyclos user fields of %s not sent: %s", self, error)
         if str(error) != self.cyclos_user_sync_error:
             self.message_post(

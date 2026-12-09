@@ -11,6 +11,8 @@ from odoo.addons.component.core import WorkContext
 from odoo.addons.component.tests.common import TransactionComponentCase
 from odoo.addons.lcc_lokavaluto_app_connection.tests.common import as_new_request
 
+from .test_res_alt_currency import add_group_rule
+
 REQUESTS = "odoo.addons.lcc_cyclos_base.models.res_alt_currency.requests.request"
 
 
@@ -62,11 +64,9 @@ class TestCyclosRemoteCalls(TransactionComponentCase):
                 "cyclos_server_login": "cyclos-admin",
                 "cyclos_server_password": "cyclos-secret",
                 "cyclos_web_url": "http://cyclos.invalid",
-                "cyclos_group_rule_ids": [
-                    Command.create({"name": "Members", "cyclos_group": "members"})
-                ],
             }
         )
+        add_group_rule(self.currency)
 
     ## Helpers
 
@@ -201,6 +201,7 @@ class TestCyclosRemoteCalls(TransactionComponentCase):
             (wallet, "cyclos_send_password_setup_email"),
             (wallet, "cyclos_sync_user_fields"),
             (self.currency, "cyclos_sync_all_user_fields"),
+            (self.currency, "cyclos_load_groups"),
         ]
         for records, button in buttons:
             with self.subTest(button=button):

@@ -20,7 +20,9 @@ class CyclosGroupRulePreview(models.TransientModel):
         string="Matching rule",
         compute="_compute_rule_id",
     )
-    cyclos_group = fields.Char(string="Cyclos group", related="rule_id.cyclos_group")
+    cyclos_group_id = fields.Many2one(
+        "cyclos.group", string="Cyclos group", related="rule_id.cyclos_group_id"
+    )
     message = fields.Char(compute="_compute_rule_id")
 
     @api.depends("alt_currency_id", "partner_id")

@@ -23,6 +23,19 @@ def _registration_response(cyclos_id="1234", login="868256"):
     )
 
 
+def add_group_rule(currency, reference="members", name="Everyone", **values):
+    """Add to ``currency`` a rule giving the Cyclos group ``reference``."""
+    group = currency._cyclos_group_for_reference(reference)
+    return currency.env["cyclos.group.rule"].create(
+        {
+            "alt_currency_id": currency.id,
+            "name": name,
+            "cyclos_group_id": group.id,
+            **values,
+        }
+    )
+
+
 class FakeCyclos:
     """Stand-in for ``requests.request`` answering like a Cyclos server.
 
@@ -61,7 +74,7 @@ class TestCyclosRestCall(TransactionCase):
         unit_product = self.env.ref(
             "lcc_lokavaluto_app_connection.product_product_numeric_lcc"
         ).sudo()
-        return self.env["res.alt.currency"].create(
+        currency = self.env["res.alt.currency"].create(
             {
                 "name": "Currency A",
                 "ident": "currencyA",
@@ -72,12 +85,11 @@ class TestCyclosRestCall(TransactionCase):
                 "cyclos_server_login": "611424",
                 "cyclos_server_password": "secret",
                 "cyclos_web_url": CYCLOS_WEB_URL,
-                "cyclos_group_rule_ids": [
-                    (0, 0, {"name": "Everyone", "cyclos_group": "members"})
-                ],
                 **values,
             }
         )
+        add_group_rule(currency)
+        return currency
 
     def _create_cyclos_wallet(self, currency, is_company=False):
         partner = self.env["res.partner"].create(
