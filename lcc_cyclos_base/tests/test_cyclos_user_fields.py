@@ -2,17 +2,16 @@ import json
 from unittest.mock import MagicMock, patch
 
 import requests
-from psycopg2 import IntegrityError
 
-from odoo.exceptions import UserError
+from odoo.exceptions import UserError, ValidationError
 from odoo.tests.common import TransactionCase
-from odoo.tools import mute_logger
 
 from .test_res_alt_currency import add_group_rule
 
 REQUEST_PATH = "odoo.addons.lcc_cyclos_base.models.res_alt_currency.requests.request"
 ## Cyclos group of the users of the fake Cyclos, as Cyclos returns it.
 MEMBERS = {"id": "100", "internalName": "members", "name": "Members"}
+PROFESSIONAL = {"id": "200", "internalName": "professional", "name": "Professionals"}
 
 
 class FakeCyclosUsers:
@@ -97,14 +96,14 @@ class FakeCyclosUsers:
 class CyclosUserFieldsCase(TransactionCase):
     """Currencies with a Cyclos user field mapping, and their wallets."""
 
-    def _currency(self, mapping=None):
+    def _currency(self, mapping=None, ident="currencyA"):
         unit_product = self.env.ref(
             "lcc_lokavaluto_app_connection.product_product_numeric_lcc"
         ).sudo()
         currency = self.env["res.alt.currency"].create(
             {
-                "name": "Currency A",
-                "ident": "currencyA",
+                "name": f"Currency {ident}",
+                "ident": ident,
                 "active": True,
                 "engine": "cyclos",
                 "currency_unit_product_id": unit_product.id,
@@ -204,13 +203,93 @@ class TestCyclosUserFields(CyclosUserFieldsCase):
         with self.assertRaisesRegex(UserError, "broken"):
             self._values({"broken": "1 / 0"})
 
-    def test_cyclos_field_mapped_once_per_currency(self):
+    def test_cyclos_field_mapped_once_for_all_groups(self):
         currency = self._currency({"city": "partner_id.city"})
-        with self.assertRaises(IntegrityError), mute_logger("odoo.sql_db"):
+        with self.assertRaisesRegex(ValidationError, "city"):
             currency.write(
                 {"cyclos_user_field_ids": [(0, 0, {"name": "city", "value": "1"})]}
             )
-            currency.flush_recordset()
+
+    def test_cyclos_field_mapped_once_per_group(self):
+        currency = self._currency()
+        professional = currency._cyclos_group(PROFESSIONAL)
+        self._add_line(currency, "city", '"Paris"', professional)
+        with self.assertRaisesRegex(ValidationError, "Professionals"):
+            self._add_line(
+                currency, "city", '"Lyon"', professional | currency._cyclos_group(MEMBERS)
+            )
+
+    def test_line_naming_a_group_of_another_currency_is_refused(self):
+        currency = self._currency()
+        other = self._currency(ident="currencyB")
+        with self.assertRaises(ValidationError):
+            self._add_line(currency, "city", '"Paris"', other._cyclos_group(PROFESSIONAL))
+
+    ## Lines per group
+
+    def _add_line(self, currency, name, value, groups):
+        currency.write(
+            {
+                "cyclos_user_field_ids": [
+                    (0, 0, {"name": name, "value": value, "group_ids": [(6, 0, groups.ids)]})
+                ]
+            }
+        )
+
+    def test_line_naming_groups_applies_to_their_users_only(self):
+        currency = self._currency({"city": "partner_id.city"})
+        self._add_line(currency, "pro", '"yes"', currency._cyclos_group(PROFESSIONAL))
+        member = self._wallet(currency, cyclos_id="1")
+        professional = self._wallet(currency, cyclos_id="2")
+        professional.cyclos_group_id = currency._cyclos_group(PROFESSIONAL)
+        self.assertEqual(currency._cyclos_user_values(member), {"city": "Nantes"})
+        self.assertEqual(
+            currency._cyclos_user_values(professional), {"city": "Nantes", "pro": "yes"}
+        )
+
+    def test_line_naming_a_group_replaces_the_line_for_all_groups(self):
+        currency = self._currency()
+        self._add_line(currency, "name", '"Company"', currency._cyclos_group(PROFESSIONAL))
+        self._add_line(currency, "name", "partner_id.name", currency.cyclos_group_ids.browse())
+        member = self._wallet(currency, cyclos_id="1")
+        professional = self._wallet(currency, cyclos_id="2")
+        professional.cyclos_group_id = currency._cyclos_group(PROFESSIONAL)
+        self.assertEqual(currency._cyclos_user_values(member), {"name": "Holder"})
+        self.assertEqual(currency._cyclos_user_values(professional), {"name": "Company"})
+
+    def test_wallet_of_an_unknown_group_gets_the_lines_for_all_groups(self):
+        currency = self._currency({"city": "partner_id.city"})
+        self._add_line(currency, "pro", '"yes"', currency._cyclos_group(PROFESSIONAL))
+        wallet = self._wallet(currency)
+        wallet.cyclos_group_id = False
+        self.assertEqual(currency._cyclos_user_values(wallet), {"city": "Nantes"})
+
+    def test_creation_uses_the_lines_of_the_group_of_the_rule(self):
+        currency = self._currency({"city": "partner_id.city"})
+        professional = currency._cyclos_group(PROFESSIONAL)
+        currency.cyclos_group_rule_ids.cyclos_group_id = professional
+        self._add_line(currency, "pro", '"yes"', professional)
+        partner = self.env["res.partner"].create(
+            {"name": "New holder", "email": "new@example.test", "city": "Nantes"}
+        )
+        cyclos = FakeCyclosUsers(editable=("city", "pro"))
+        with patch(REQUEST_PATH, side_effect=cyclos):
+            partner._cyclos_add_user(currency)
+        (payload,) = cyclos.sent("post", "/users")
+        self.assertEqual(payload["customValues"], {"city": "Nantes", "pro": "yes"})
+
+    def test_sync_uses_the_lines_of_the_group_read_from_cyclos(self):
+        currency = self._currency({"city": "partner_id.city"})
+        self._add_line(currency, "pro", '"yes"', currency._cyclos_group(PROFESSIONAL))
+        wallet = self._wallet(currency, cyclos_id="77")
+        user = {"name": "n", "username": "u", "email": "e", "customValues": {}, "version": 1}
+        cyclos = FakeCyclosUsers(
+            edit_data={"77": user}, editable=("city", "pro"), groups={"77": PROFESSIONAL}
+        )
+        with patch(REQUEST_PATH, side_effect=cyclos):
+            wallet.cyclos_sync_user_fields()
+        (sent,) = cyclos.sent("put", "/users/77")
+        self.assertEqual(sent["customValues"], {"city": "Nantes", "pro": "yes"})
 
     ## Fields read, as paths from the wallet
 

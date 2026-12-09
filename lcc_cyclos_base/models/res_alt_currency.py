@@ -341,8 +341,22 @@ class AlternativeCurrency(models.Model):
             paths = set()
         return {
             line.name: line._cyclos_text(wallet, paths)
-            for line in self.cyclos_user_field_ids
+            for line in self._cyclos_user_lines(wallet.cyclos_group_id)
         }
+
+    def _cyclos_user_lines(self, group):
+        """Return the lines of the mapping giving the Cyclos user fields of
+        the users of ``group``: for each Cyclos field, the line naming the
+        group, or else the line for all groups."""
+        self.ensure_one()
+        lines = {}
+        for line in self.cyclos_user_field_ids:
+            if line.group_ids and group not in line.group_ids:
+                continue
+            if line.name in lines and not line.group_ids:
+                continue
+            lines[line.name] = line
+        return self.env["res.alt.currency.cyclos.user.field"].concat(*lines.values())
 
     def _cyclos_watched_paths(self):
         """Return the paths of ``cyclos_user_paths``."""

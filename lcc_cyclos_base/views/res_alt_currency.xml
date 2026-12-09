@@ -70,8 +70,11 @@
                   <field name="cyclos_user_field_ids" nolabel="1">
                     <tree editable="bottom">
                       <field name="sequence" widget="handle" />
+                      <field name="currency_id" invisible="1" />
                       <field name="name" />
                       <field name="value" />
+                      <field name="group_ids" widget="many2many_tags"
+                          options="{'no_create': True}" />
                     </tree>
                   </field>
                   <group>
