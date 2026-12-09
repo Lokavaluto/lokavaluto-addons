@@ -110,6 +110,14 @@ users`` of the currency, is used.
   ``partner_id.create_date.date()``, ``"constant"``). A value starting
   with ``=`` is always an expression. Expressions run in Odoo's sandbox
   and can only read fields: methods of records are refused.
+- **Cyclos groups**: the groups whose users get the line; empty for all
+  groups. Lines shared by all groups are written once, and only what
+  differs names groups: for the users of a group, a line naming the
+  group replaces the line of the same Cyclos field for all groups. A
+  Cyclos field has at most one line for all groups, and one line per
+  group. Odoo uses the group of the wallet (see Cyclos groups above); a
+  wallet whose group Odoo does not know yet gets the lines for all
+  groups until Odoo reads its group.
 - The result is sent as text: an empty field gives an empty value (which
   empties the Cyclos field), booleans give ``true`` / ``false``, dates
   their ISO form. A Cyclos field that is not listed is left as it is.
@@ -138,7 +146,11 @@ when the change is saved (it needs cron workers, ``--max-cron-threads``
 above 0), and the action also runs every hour. So:
 
 - changing the lines of the tab changes every Cyclos user of the
-  currency whose computed fields change, within minutes;
+  currency whose computed fields change, within minutes; so does a
+  change of the group of a wallet, when Odoo reads it from Cyclos (a
+  group changed in Cyclos alone sends nothing until Odoo sends the
+  fields of that user for another reason, or ``Synchronize to Cyclos``
+  is used);
 - a mapping that fails for a wallet does not prevent saving what it
   reads: the error is shown on the wallet, which is not sent;
 - values that Cyclos (or the check of editable fields) refuses are

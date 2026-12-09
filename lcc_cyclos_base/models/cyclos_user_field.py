@@ -1,9 +1,10 @@
 import ast
 import datetime
 import json
+from collections import defaultdict
 
 from odoo import _, api, fields, models
-from odoo.exceptions import UserError
+from odoo.exceptions import UserError, ValidationError
 from odoo.tools.safe_eval import safe_eval
 
 ## Fields of the Cyclos user itself; all other keys are custom fields.
@@ -189,14 +190,53 @@ class CyclosUserField(models.Model):
         "the fields of the wallet are names and ``record`` is the wallet. "
         "A value starting with ``=`` is always a Python expression.",
     )
+    group_ids = fields.Many2many(
+        "cyclos.group",
+        string="Cyclos groups",
+        domain="[('alt_currency_id', '=', currency_id)]",
+        help="Groups whose users get this line; empty for all groups. For a "
+        "user of a group, a line naming the group replaces the line of the "
+        "same Cyclos field for all groups.",
+    )
 
-    _sql_constraints = [
-        (
-            "cyclos_field_unique",
-            "unique(currency_id, name)",
-            "A Cyclos field can be mapped only once per currency.",
-        ),
-    ]
+    @api.constrains("currency_id", "name", "group_ids")
+    def _check_one_line_per_group(self):
+        """Refuse two lines giving the same Cyclos field to a group."""
+        for line in self:
+            if line.group_ids.alt_currency_id - line.currency_id:
+                raise ValidationError(
+                    _("The Cyclos field %s names a group of another currency.")
+                    % line.name
+                )
+        for currency in self.currency_id:
+            lines_by_name = defaultdict(list)
+            for line in currency.cyclos_user_field_ids:
+                lines_by_name[line.name].append(line)
+            for name, lines in lines_by_name.items():
+                if sum(1 for line in lines if not line.group_ids) > 1:
+                    raise ValidationError(
+                        _(
+                            "The Cyclos field %(field)s of %(currency)s has "
+                            "several lines for all groups."
+                        )
+                        % {"field": name, "currency": currency.display_name}
+                    )
+                seen = self.env["cyclos.group"]
+                for line in lines:
+                    twice = line.group_ids & seen
+                    if twice:
+                        raise ValidationError(
+                            _(
+                                "The Cyclos field %(field)s of %(currency)s has "
+                                "several lines for the group %(group)s."
+                            )
+                            % {
+                                "field": name,
+                                "currency": currency.display_name,
+                                "group": twice[0].display_name,
+                            }
+                        )
+                    seen |= line.group_ids
 
     @api.model_create_multi
     def create(self, vals_list):

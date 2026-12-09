@@ -6,7 +6,12 @@ from unittest.mock import patch
 from odoo.exceptions import UserError
 from odoo.tests import tagged
 
-from .test_cyclos_user_fields import REQUEST_PATH, CyclosUserFieldsCase, FakeCyclosUsers
+from .test_cyclos_user_fields import (
+    PROFESSIONAL,
+    REQUEST_PATH,
+    CyclosUserFieldsCase,
+    FakeCyclosUsers,
+)
 
 SYNC_CRON = "lcc_cyclos_base.ir_cron_cyclos_sync_user_fields"
 ## Cyclos user as ``GET /users/{id}/data-for-edit`` returns it.
@@ -93,6 +98,26 @@ class TestCyclosUserFieldsSync(CyclosUserFieldsCase):
         wallet.partner_id.city = "Lyon"
         self._commit()
         self.assertFalse(wallet.cyclos_user_sync_needed)
+
+    def test_change_of_group_recomputes_the_values(self):
+        wallet = self._synced_wallet({"city": "partner_id.city"})
+        currency = wallet.alt_currency_id
+        professional = currency._cyclos_group(PROFESSIONAL)
+        currency.write(
+            {
+                "cyclos_user_field_ids": [
+                    (0, 0, {"name": "pro", "value": '"yes"', "group_ids": [(6, 0, professional.ids)]})
+                ]
+            }
+        )
+        self._commit()
+        self.assertFalse(wallet.cyclos_user_sync_needed)
+        wallet.cyclos_group_id = professional
+        self._commit()
+        self.assertEqual(
+            json.loads(wallet.cyclos_user_values), {"city": "Nantes", "pro": "yes"}
+        )
+        self.assertTrue(wallet.cyclos_user_sync_needed)
 
     def test_change_through_a_relation_is_detected(self):
         company = self.env["res.partner"].create(
