@@ -3,7 +3,7 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 from odoo.exceptions import UserError, ValidationError
-from odoo.tests import tagged
+from odoo.tests import Form, tagged
 
 from .common import ComchainTestCase
 
@@ -141,6 +141,129 @@ class TestComchainTechnicalWallets(ComchainTestCase):
         self._force_partner(self._wallet(self.user_partner, self.currency, "s2"),
                             self.safe_partner)
         self._wallet(self.user_partner, self.currency, "u3")
+
+    ## Automatic top-up
+
+    def _newcomer(self):
+        """A partner chosen before its wallet is created."""
+        return self.env["res.partner"].create({"name": "Newcomer"})
+
+    def _assert_automatic_topup_refused(self, reason):
+        """The currency tells why, and the option cannot be turned on."""
+        self.currency.invalidate_recordset(["automatic_topup_issue"])
+        self.assertRegex(self.currency.automatic_topup_issue, reason)
+        with self.assertRaisesRegex(ValidationError, reason):
+            with self.env.cr.savepoint():
+                self.currency.activate_automatic_topup = True
+        self.assertFalse(self.currency.activate_automatic_topup)
+
+    def test_automatic_topup_is_accepted_with_both_technical_wallets(self):
+        """Only the Odoo wallet signs: the safe wallet needs no password."""
+        self.assertFalse(self.safe.comchain_wallet_pwd)
+        self.assertFalse(self.currency.automatic_topup_issue)
+        self.currency.activate_automatic_topup = True
+        self.assertTrue(self.currency.activate_automatic_topup)
+
+    def test_automatic_topup_needs_both_technical_partners(self):
+        for field, role in (
+            ("odoo_wallet_partner_id", "Odoo wallet"),
+            ("safe_wallet_partner_id", "safe wallet"),
+        ):
+            with self.subTest(field=field):
+                partner = self.currency[field]
+                self.currency[field] = False
+                self._assert_automatic_topup_refused(
+                    f"No {role} partner is configured for currency"
+                )
+                self.currency[field] = partner
+
+    def test_automatic_topup_needs_a_wallet_of_both_technical_partners(self):
+        newcomer = self._newcomer()
+        for field, role in (
+            ("odoo_wallet_partner_id", "Odoo wallet"),
+            ("safe_wallet_partner_id", "safe wallet"),
+        ):
+            with self.subTest(field=field):
+                partner = self.currency[field]
+                self.currency[field] = newcomer
+                self._assert_automatic_topup_refused(
+                    f"The {role} partner Newcomer .* has no wallet in currency"
+                )
+                self.currency[field] = partner
+
+    def test_automatic_topup_needs_the_key_of_the_odoo_wallet(self):
+        for field, label in (
+            ("comchain_wallet", "Crypted json wallet"),
+            ("comchain_wallet_pwd", "Wallet Password"),
+        ):
+            with self.subTest(field=field):
+                value = self.odoo[field]
+                self.odoo[field] = False
+                self._assert_automatic_topup_refused(
+                    f"comchain:f0 cannot sign top-ups, it has no {label}"
+                )
+                self.odoo[field] = value
+
+    def test_technical_partners_stay_valid_while_automatic_topup_is_on(self):
+        newcomer = self._newcomer()
+        self.currency.activate_automatic_topup = True
+        with self.assertRaisesRegex(ValidationError, "has no wallet in currency"):
+            with self.env.cr.savepoint():
+                self.currency.odoo_wallet_partner_id = newcomer
+        # Turned off, a partner can be chosen before its wallet is created.
+        self.currency.write(
+            {
+                "activate_automatic_topup": False,
+                "odoo_wallet_partner_id": newcomer.id,
+            }
+        )
+
+    def test_broken_automatic_topup_is_told_and_can_only_be_turned_off(self):
+        """Activated before this check, or its Odoo wallet was archived since."""
+        self.currency.activate_automatic_topup = True
+        self.odoo.active = False
+        self.currency.invalidate_recordset(["automatic_topup_issue"])
+        self.assertRegex(
+            self.currency.automatic_topup_issue,
+            "The automatic top-up cannot work: .* has no wallet in currency",
+        )
+        # The rest of the currency can still be edited.
+        self.currency.message_from = "Top-up"
+        with Form(self.currency) as form:
+            form.activate_automatic_topup = False
+            with self.assertRaises(AssertionError):
+                form.activate_automatic_topup = True
+        self.assertFalse(self.currency.activate_automatic_topup)
+
+    def test_currency_form_follows_the_partners_being_edited(self):
+        newcomer = self._newcomer()
+        with Form(self.currency) as form:
+            self.assertFalse(form.automatic_topup_issue)
+            form.odoo_wallet_partner_id = newcomer
+            self.assertRegex(
+                form.automatic_topup_issue,
+                "The Odoo wallet partner Newcomer .* has no wallet in currency",
+            )
+            with self.assertRaises(AssertionError):
+                form.activate_automatic_topup = True
+            form.odoo_wallet_partner_id = self.odoo_partner
+            self.assertFalse(form.automatic_topup_issue)
+            form.activate_automatic_topup = True
+        self.assertTrue(self.currency.activate_automatic_topup)
+
+    def test_new_currency_form_tells_what_automatic_topup_needs(self):
+        """Its technical wallets can only be created once it is saved."""
+        form = Form(self.env["res.alt.currency"])
+        form.name = "New"
+        form.ident = "new"
+        form.engine = "comchain"
+        self.assertRegex(
+            form.automatic_topup_issue, "No Odoo wallet partner is configured"
+        )
+        form.odoo_wallet_partner_id = self.odoo_partner
+        self.assertRegex(form.automatic_topup_issue, "has no wallet in currency New")
+        with self.assertRaises(AssertionError):
+            form.activate_automatic_topup = True
 
     ## Reconversion detection
 
