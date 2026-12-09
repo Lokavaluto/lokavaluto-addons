@@ -39,3 +39,9 @@ class TestResAltCurrency(TransactionComponentCase):
 
         result = json_data == expected_result
         self.assertTrue(result)
+
+    def test_automatic_topup_needs_nothing_without_engine_rule(self):
+        """Each engine add-on tells what its own currencies need."""
+        self.assertFalse(self.currency_A.automatic_topup_issue)
+        self.currency_A.activate_automatic_topup = True
+        self.assertTrue(self.currency_A.activate_automatic_topup)

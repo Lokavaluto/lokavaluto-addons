@@ -28,7 +28,18 @@ class AlternativeCurrency(models.Model):
     )  # You can find real type values in lcc_comchain_base and lcc_cyclos_base,
     uri = fields.Char("Currency URI", compute="_compute_currency_uri", store=True, tracking=True)
 
-    activate_automatic_topup = fields.Boolean("Activate Automatic Topup", tracking=True)
+    activate_automatic_topup = fields.Boolean(
+        "Activate Automatic Topup",
+        tracking=True,
+        help="Credit a paid top-up at once, without the approval of an "
+        "administrator. It can only be activated on a currency that has "
+        "everything its transaction engine needs for it.",
+    )
+    automatic_topup_issue = fields.Char(
+        "Automatic Topup Issue",
+        compute="_compute_automatic_topup_issue",
+        help="What prevents the automatic top-up from working on this currency.",
+    )
     currency_unit_product_id = fields.Many2one(
         "product.product",
         string="Currency Unit Product",
@@ -44,6 +55,37 @@ class AlternativeCurrency(models.Model):
     def _compute_currency_uri(self):
         for cur in self:
             cur.uri = "%s://%s" % (cur.engine, cur.ident)
+
+    @api.depends("engine")
+    def _compute_automatic_topup_issue(self):
+        for currency in self:
+            issue = currency._get_automatic_topup_issue()
+            currency.automatic_topup_issue = (
+                issue and f"The automatic top-up cannot work: {issue}"
+            )
+
+    def _get_automatic_topup_issue(self):
+        """Return what prevents the automatic top-up on this currency, or False.
+
+        Each engine add-on tells what its own currencies need to credit a
+        paid top-up by themselves.
+        """
+        self.ensure_one()
+        return False
+
+    @api.constrains("engine", "activate_automatic_topup")
+    def _check_automatic_topup(self):
+        """Refuse the automatic top-up on a currency that cannot perform it."""
+        for currency in self:
+            if not currency.activate_automatic_topup:
+                continue
+            issue = currency._get_automatic_topup_issue()
+            if issue:
+                msg = (
+                    f"The automatic top-up cannot be activated on currency "
+                    f"{currency.name}: {issue}"
+                )
+                raise ValidationError(msg)
 
     def _search_active_wallets(self, domain=None):
         """Search active wallets on this currency with optional extra domain.
@@ -70,15 +112,21 @@ class AlternativeCurrency(models.Model):
         ``role`` names the wallet in error messages (e.g. "safe wallet").
         Raise ``UserError`` when no partner is configured, or when the partner
         has no wallet or several wallets in this currency. Archived wallets are
-        ignored.
+        ignored. On a currency being edited in a form, the wallets are those
+        of the saved currency: a currency not saved yet has none.
         """
         self.ensure_one()
         if not partner:
             msg = f"No {role} partner is configured for currency {self.name}."
             raise UserError(msg)
-        wallets = self.env["res.wallet"].search(
-            [("partner_id", "=", partner.id), ("alt_currency_id", "=", self.id)]
-        )
+        wallets = self.env["res.wallet"]
+        if self._origin:
+            wallets = wallets.search(
+                [
+                    ("partner_id", "=", partner.id),
+                    ("alt_currency_id", "=", self._origin.id),
+                ]
+            )
         if not wallets:
             msg = (
                 f"The {role} partner {partner.name} (id: {partner.id}) "

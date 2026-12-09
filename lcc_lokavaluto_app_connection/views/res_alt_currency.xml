@@ -33,7 +33,18 @@
 		      <field name="uri" readonly="True"/>
                     </group>
                     <group name="options" string="Options">
-                      <field name="activate_automatic_topup" />
+                      <label for="activate_automatic_topup" />
+                      <div name="automatic_topup">
+                        <!-- Cannot be ticked while something is missing;
+                             can always be unticked: force_save, as unticking
+                             makes the field read-only before the save. -->
+                        <field name="activate_automatic_topup" force_save="1"
+                               attrs="{'readonly': [('automatic_topup_issue', '!=', False), ('activate_automatic_topup', '=', False)]}" />
+                        <div class="text-danger"
+                             attrs="{'invisible': [('automatic_topup_issue', '=', False)]}">
+                          <field name="automatic_topup_issue" />
+                        </div>
+                      </div>
 		      <field name="currency_unit_product_id" />
 		      <field name="commission_product_id" />
                     </group>

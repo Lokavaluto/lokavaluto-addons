@@ -175,6 +175,39 @@ class AlternativeCurrency(models.Model):
     @api.constrains("engine", "safe_wallet_partner_id", "odoo_wallet_partner_id")
     def _check_comchain_technical_partners(self):
         self._check_technical_wallet_partners()
+        self._check_automatic_topup()
+
+    @api.depends("safe_wallet_partner_id", "odoo_wallet_partner_id")
+    def _compute_automatic_topup_issue(self):
+        return super()._compute_automatic_topup_issue()
+
+    def _get_automatic_topup_issue(self):
+        """Odoo signs the automatic top-ups of a Comchain currency itself.
+
+        It needs the safe wallet the top-ups are paid from, and the Odoo
+        wallet with its key file and password to sign them. What the chain
+        requires (delegation from the safe wallet, gas) is not checked.
+        """
+        self.ensure_one()
+        if self.engine != "comchain":
+            return super()._get_automatic_topup_issue()
+        currency = self.sudo()
+        try:
+            odoo_wallet = currency._get_odoo_wallet()
+            currency._get_safe_wallet()
+        except UserError as e:
+            return e.args[0]
+        missing = [
+            odoo_wallet._fields[name].string
+            for name in ("comchain_wallet", "comchain_wallet_pwd")
+            if not odoo_wallet[name]
+        ]
+        if missing:
+            return (
+                f"The Odoo wallet {odoo_wallet.name} cannot sign top-ups, "
+                f"it has no {' and no '.join(missing)}."
+            )
+        return False
 
     def _cron_auto_gas_filling(self, currency_uri=None):
         """Fill the Odoo wallet with Gas by sending a 0 unit transaction.
