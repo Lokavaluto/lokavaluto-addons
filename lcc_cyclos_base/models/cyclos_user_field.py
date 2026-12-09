@@ -36,6 +36,29 @@ NEW_CYCLOS_ADDRESS = {"defaultAddress": True, "hidden": True}
 ## images have their own resources, Cyclos generates account numbers, and
 ## the address is given field by field.
 UNMAPPABLE_BASIC_FIELDS = ("phone", "image", "accountNumber", "address")
+## Lines that a new Cyclos currency gets, and that updating the module adds
+## to the existing ones: the fields of the user and of its address that
+## Odoo sent before the lines existed. The position is sent only when the
+## contact has one (Odoo stores none as 0, 0).
+DEFAULT_CYCLOS_USER_FIELDS = (
+    ("name", "partner_id.name"),
+    ("email", "partner_id.email"),
+    ("address.name", "partner_id.name"),
+    ("address.addressLine1", "partner_id.street"),
+    ("address.addressLine2", "partner_id.street2"),
+    ("address.zip", "partner_id.zip"),
+    ("address.city", "partner_id.city"),
+    (
+        "address.location.latitude",
+        "=partner_id.partner_latitude "
+        "if partner_id.partner_latitude or partner_id.partner_longitude else None",
+    ),
+    (
+        "address.location.longitude",
+        "=partner_id.partner_longitude "
+        "if partner_id.partner_latitude or partner_id.partner_longitude else None",
+    ),
+)
 ## Prefix that makes a mapping value a Python expression in all cases.
 EXPRESSION_PREFIX = "="
 ## Name of the wallet in mapping expressions.
@@ -148,6 +171,12 @@ def split_cyclos_values(values):
         if k.startswith(ADDRESS_PREFIX)
     }
     return user, address
+
+
+def has_address(address_values):
+    """Return whether the address fields ``address_values`` describe an
+    address: a label or a position alone do not."""
+    return any(address_values.get(name) for name in ADDRESS_CONFIGURABLE_FIELDS)
 
 
 def dump_cyclos_values(values):

@@ -59,7 +59,10 @@ Odoo records the group of the user of each wallet (``Cyclos group`` of
 the wallet): the group it creates the user in, then the group it reads
 from Cyclos (``GET /api/{user}/group``) each time before sending the
 fields of the user, since a Cyclos administrator may have moved the
-user. A group that Odoo did not know yet is added to the list.
+user. A group that Odoo did not know yet is added to the list. Odoo's
+Cyclos account therefore needs to view the groups of users; to set
+addresses, it also needs to view hidden addresses and to manage their
+visibility (else Cyclos may show the addresses Odoo creates hidden).
 
 ### Cyclos group of new wallets
 
@@ -99,7 +102,36 @@ users that Odoo computes from their wallet (``res.partner.backend``):
 each line gives a Cyclos field and a value. Odoo sends them when it
 creates the Cyclos user, then each time they change, and when the
 ``Synchronize to Cyclos`` button of a wallet, or ``Synchronize all Cyclos
-users`` of the currency, is used.
+users`` of the currency, is used. They are the only source of the fields
+of Cyclos users: Odoo sends no name, e-mail, login or address that no
+line gives.
+
+A new Cyclos currency gets these lines, giving what Odoo sent before the
+lines existed (the e-mail address Odoo needs anyway, to send the new
+member their login):
+
+- ``name``: ``partner_id.name``; ``email``: ``partner_id.email``;
+- ``address.name``: ``partner_id.name``; ``address.addressLine1``:
+  ``partner_id.street``; ``address.addressLine2``:
+  ``partner_id.street2``; ``address.zip``: ``partner_id.zip``;
+  ``address.city``: ``partner_id.city``;
+- ``address.location.latitude`` / ``address.location.longitude``: the
+  coordinates of the contact, when it has some (Odoo stores none as
+  0, 0).
+
+There is no ``username`` line: Cyclos instances generating the login
+ignore it when creating a user, and such a line would change the login
+of every existing member. A Cyclos instance that does not generate it
+needs a line, such as ``partner_id.id``.
+
+Before creating a user, Odoo checks that the lines of its group give a
+value to every field Cyclos requires for that group (``data-for-new``:
+``name``, ``username`` unless Cyclos generates it, ``email`` when
+required, the required custom fields, and the address with its required
+fields when Cyclos requires an address or the lines give one), and
+refuses naming the missing ones. When updating a user, it refuses to
+empty such a field; a required field that no line gives keeps its
+Cyclos value.
 
 - **Cyclos field**: ``name``, ``username``, ``email`` (fields of the
   Cyclos user itself), the internal name of a custom field
@@ -149,8 +181,9 @@ user: ``address.name`` (its label), ``address.addressLine1``,
   /api/addresses/{id}``), keeping its fields that are not listed, its
   visibility to other members, and its position when no coordinate is
   listed. A user without address gets one (``POST
-  /api/{user}/addresses``), hidden from other members, once a field has
-  a value. Odoo never deletes an address.
+  /api/{user}/addresses``), hidden from other members, once a field
+  other than its label and position has a value. Odoo never deletes an
+  address.
 - The position needs both coordinates, or neither: when both are empty,
   Odoo removes the position and Cyclos locates the address itself.
 - Cyclos empties the fields of an address that its address
@@ -197,6 +230,17 @@ above 0), and the action also runs every hour. So:
 
 Updating the module to version 16.0.1.6.0 records the current computed
 fields of existing wallets as sent: the update itself sends nothing.
+
+Updating the module to version 16.0.1.8.0 adds the lines above to each
+Cyclos currency, but those of the Cyclos fields it already lists. The
+computed fields of existing wallets change, so Odoo then sends them:
+the name, e-mail and default address of every existing member are
+replaced by those of their contact in Odoo. To keep some of them, archive
+the scheduled action "Wallet: send the Cyclos user fields that changed"
+before updating, remove the lines Odoo must not send, then restore the
+action. On a Cyclos instance whose address configuration does not use
+``addressLine2``, Odoo refuses to send the members' fields until the
+``address.addressLine2`` line is removed.
 
 ### Creating Cyclos wallets from Odoo
 

@@ -1,5 +1,8 @@
 from unittest.mock import patch
 
+from odoo.exceptions import AccessError, ValidationError
+from odoo.tests.common import new_test_user
+
 from .test_cyclos_user_fields import (
     REQUEST_PATH,
     CyclosUserFieldsCase,
@@ -72,7 +75,7 @@ class TestCyclosGroups(CyclosUserFieldsCase):
     ## Group of the user of a wallet
 
     def test_creation_records_the_group_of_the_new_user(self):
-        currency = self._currency()
+        currency = self._currency({"name": "partner_id.name"})
         partner = self.env["res.partner"].create(
             {"name": "New holder", "email": "new@example.test"}
         )
@@ -84,7 +87,7 @@ class TestCyclosGroups(CyclosUserFieldsCase):
         self.assertEqual(partner.lcc_backend_ids.cyclos_group_id.reference(), "members")
 
     def test_group_without_internal_name_is_sent_by_id(self):
-        currency = self._currency()
+        currency = self._currency({"name": "partner_id.name"})
         currency.cyclos_group_rule_ids.cyclos_group_id = (
             currency._cyclos_group_for_reference("300")
         )
@@ -132,3 +135,24 @@ class TestCyclosGroups(CyclosUserFieldsCase):
         self.assertIn("unreachable", wallet.cyclos_user_sync_error)
         self.assertFalse(wallet.cyclos_user_values_refused)
         self.assertEqual(len(cyclos.calls), 1)
+
+    ## Protection of the groups
+
+    def test_group_named_by_a_line_cannot_be_deleted(self):
+        currency = self._currency()
+        group = currency._cyclos_group(REGISTRATION_GROUPS[1])
+        currency.write(
+            {
+                "cyclos_user_field_ids": [
+                    (0, 0, {"name": "pro", "value": '"yes"', "group_ids": [(6, 0, group.ids)]})
+                ]
+            }
+        )
+        with self.assertRaises(ValidationError):
+            group.unlink()
+
+    def test_groups_are_loaded_only_by_those_who_may_change_the_currency(self):
+        currency = self._currency()
+        reader = new_test_user(self.env, login="currency-reader", groups="base.group_user")
+        with self.assertRaises(AccessError):
+            currency.with_user(reader).cyclos_load_groups()

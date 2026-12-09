@@ -8,7 +8,13 @@ import requests
 from odoo import _, models
 from odoo.exceptions import UserError
 
-from .cyclos_user_field import NEW_CYCLOS_ADDRESS, dump_cyclos_values, split_cyclos_values
+from .cyclos_user_field import (
+    ADDRESS_PREFIX,
+    NEW_CYCLOS_ADDRESS,
+    dump_cyclos_values,
+    has_address,
+    split_cyclos_values,
+)
 
 _logger = logging.getLogger(__name__)
 
@@ -20,6 +26,8 @@ TEMPORARY_PASSWORD_ALPHABET = string.ascii_letters + string.digits
 
 ## Internal name of the Cyclos principal type a member logs in with.
 CYCLOS_LOGIN_PRINCIPAL_TYPE = "username"
+## Availability of a Cyclos profile element that users must have.
+CYCLOS_REQUIRED = "required"
 
 
 def temporary_password():
@@ -68,7 +76,10 @@ class ResPartner(models.Model):
     def _cyclos_add_user(self, alt_currency_id) -> None:
         """Create the Cyclos user and wallet of each partner.
 
-        Cyclos sends no e-mail. Odoo gives the user a random password
+        The fields of the user, and its address, are those that the
+        mapping of the currency gives, for the group of the matching group
+        rule; Odoo refuses to create a user lacking a field that Cyclos
+        requires. Cyclos sends no e-mail. Odoo gives the user a random password
         that Cyclos marks as to be changed, keeps it on the wallet, and
         e-mails the member a link: the link opens a Cyclos session with
         that password, where Cyclos makes the member choose their own.
@@ -107,11 +118,50 @@ class ResPartner(models.Model):
                     }
                 )
             group = rule.cyclos_group_id
+            holder = record.display_name
+            ## The fields of the user and of its address all come from the
+            ## mapping of the currency, computed on the wallet about to be
+            ## created.
+            values = alt_currency_id._cyclos_user_values(
+                backend_obj.new(
+                    {
+                        "partner_id": record.id,
+                        "alt_currency_id": alt_currency_id.id,
+                        "cyclos_group_id": group.id,
+                        "type": "cyclos",
+                    }
+                )
+            )
+            _user_values, address_values = split_cyclos_values(values)
+            new_data = json.loads(
+                alt_currency_id._cyclos_rest_call(
+                    "GET",
+                    f"/users/data-for-new?{urlencode({'group': group.reference()})}",
+                ).text
+            )
+            address_configuration = new_data["addressConfiguration"]
+            send_address = has_address(address_values)
+            alt_currency_id._cyclos_check_editable(
+                values,
+                new_data["profileFieldActions"],
+                holder,
+                address_configuration if send_address else None,
+            )
+            address_required = (
+                send_address
+                or address_configuration.get("availability") == CYCLOS_REQUIRED
+            )
+            required = alt_currency_id._cyclos_required_fields(
+                new_data, address_configuration if address_required else None
+            )
+            if address_required:
+                ## Cyclos requires a name for the addresses of a new user.
+                required.add(ADDRESS_PREFIX + "name")
+            alt_currency_id._cyclos_check_required(
+                values, required, holder, group, complete=required
+            )
             password = temporary_password()
             data = {
-                "username": record.id,
-                "name": record.name,
-                "email": record.email,
                 "group": group.reference(),
                 ## Cyclos needs a value for each password type set at
                 ## registration before it accepts to skip its activation
@@ -127,60 +177,12 @@ class ResPartner(models.Model):
                     },
                 ],
                 "skipActivationEmail": True,
-                "addresses": [
-                    {
-                        "name": record.name,
-                        "addressLine1": record.street,
-                        "addressLine2": record.street2,
-                        "zip": record.zip,
-                        "city": record.city,
-                        "location": {
-                            "latitude": record.partner_latitude,
-                            "longitude": record.partner_longitude,
-                        },
-                        "defaultAddress": True,
-                        "hidden": True,
-                        "contactInfo": {
-                            "email": record.email,
-                            "mobilePhone": record.mobile.strip()
-                            if record.mobile
-                            else "",
-                        },
-                    },
-                ],
             }
-            ## Fields computed from the mapping of the currency, on the
-            ## wallet about to be created.
-            values = alt_currency_id._cyclos_user_values(
-                backend_obj.new(
-                    {
-                        "partner_id": record.id,
-                        "alt_currency_id": alt_currency_id.id,
-                        "cyclos_group_id": group.id,
-                        "type": "cyclos",
-                    }
-                )
-            )
-            _user_values, address_values = split_cyclos_values(values)
-            send_address = any(address_values.values())
-            if values:
-                new_data = json.loads(
-                    alt_currency_id._cyclos_rest_call(
-                        "GET",
-                        f"/users/data-for-new?{urlencode({'group': group.reference()})}",
-                    ).text
-                )
-                alt_currency_id._cyclos_check_editable(
-                    values,
-                    new_data["profileFieldActions"],
-                    record.display_name,
-                    new_data["addressConfiguration"] if send_address else None,
-                )
             data = alt_currency_id._cyclos_user_payload(values, data)
             if send_address:
                 data["addresses"] = [
                     alt_currency_id._cyclos_address_payload(
-                        address_values, NEW_CYCLOS_ADDRESS, record.display_name
+                        address_values, NEW_CYCLOS_ADDRESS, holder
                     )
                 ]
             try:

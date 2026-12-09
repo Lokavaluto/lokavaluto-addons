@@ -8,7 +8,7 @@ import requests
 from requests.auth import HTTPBasicAuth
 from werkzeug.exceptions import NotFound
 
-from odoo import _, fields, models
+from odoo import _, api, fields, models
 from odoo.exceptions import UserError
 
 from .cyclos_user_field import (
@@ -16,6 +16,7 @@ from .cyclos_user_field import (
     ADDRESS_LOCATION_FIELDS,
     ADDRESS_PREFIX,
     CYCLOS_BASIC_USER_FIELDS,
+    DEFAULT_CYCLOS_USER_FIELDS,
     leaf_paths,
     split_cyclos_values,
     watched_path,
@@ -171,6 +172,30 @@ class AlternativeCurrency(models.Model):
     cyclos_date_last_reconversion_check = fields.Datetime(
         "Last reconversion date on Cyclos",
     )
+
+    @api.model_create_multi
+    def create(self, vals_list):
+        """Give new Cyclos currencies the default Cyclos user fields, unless
+        their lines are given."""
+        for vals in vals_list:
+            if vals.get("engine") == "cyclos" and "cyclos_user_field_ids" not in vals:
+                vals["cyclos_user_field_ids"] = self._default_cyclos_user_field_commands()
+        return super().create(vals_list)
+
+    @api.onchange("engine")
+    def _onchange_engine_cyclos_user_fields(self):
+        if self.engine == "cyclos" and not self.cyclos_user_field_ids:
+            self.cyclos_user_field_ids = self._default_cyclos_user_field_commands()
+
+    @api.model
+    def _default_cyclos_user_field_commands(self, mapped=()):
+        """Return the commands adding the default Cyclos user fields, but
+        those of the Cyclos fields ``mapped``."""
+        return [
+            (0, 0, {"name": name, "value": value})
+            for name, value in DEFAULT_CYCLOS_USER_FIELDS
+            if name not in mapped
+        ]
 
     def get_currency_json_data(self):
         """Return normalized currency's data."""
@@ -442,7 +467,7 @@ class AlternativeCurrency(models.Model):
         latitude, longitude = (address_values.get(name) for name in ADDRESS_LOCATION_FIELDS)
         if latitude is None and longitude is None:
             return payload
-        if bool(latitude) != bool(longitude):
+        if (latitude is None) != (longitude is None) or bool(latitude) != bool(longitude):
             raise UserError(
                 _(
                     "The address of %(holder)s needs both a latitude and a "
@@ -537,6 +562,55 @@ class AlternativeCurrency(models.Model):
                 "fields": ", ".join(refused),
                 "holder": holder,
                 "currency": self.display_name,
+            }
+        )
+
+    def _cyclos_required_fields(self, data, address_configuration=None):
+        """Return the Cyclos user fields that Cyclos requires: ``data`` is
+        its ``data-for-new`` or ``data-for-edit`` answer for the user,
+        ``address_configuration`` the configuration of the address Odoo
+        sends (``None`` when it sends none)."""
+        field_actions = data["profileFieldActions"]
+        required = {"name"} & set(field_actions)
+        if "username" in field_actions and not data.get("generatedUsername", True):
+            required.add("username")
+        if data.get("emailRequired"):
+            required.add("email")
+        required |= {
+            field["internalName"]
+            for field in data.get("customFields", [])
+            if field.get("required")
+        }
+        if address_configuration is not None:
+            required |= {
+                ADDRESS_PREFIX + name
+                for name in address_configuration.get("requiredFields", [])
+            }
+        return required
+
+    def _cyclos_check_required(self, values, required, holder, group, complete=()):
+        """Refuse ``values`` leaving empty a field that Cyclos requires
+        (``required``) for the users of ``group``. A field missing from
+        ``values`` keeps its value in Cyclos, unless it is in ``complete``,
+        the fields Cyclos has no value for yet."""
+        missing = sorted(
+            name
+            for name in required
+            if not values.get(name) and (name in values or name in complete)
+        )
+        if not missing:
+            return
+        raise UserError(
+            _(
+                "Cyclos requires %(fields)s of the users of the group %(group)s, "
+                "but the Cyclos user fields of %(currency)s give no value to "
+                "them for %(holder)s."
+            )
+            % {
+                "fields": ", ".join(missing),
+                "group": group.display_name or "?",
+                "currency": self.display_name,
+                "holder": holder,
             }
         )
 

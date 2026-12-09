@@ -9,6 +9,8 @@ from odoo.exceptions import AccessError, UserError
 from odoo.modules.module import get_module_path
 from odoo.tests.common import HttpCase, TransactionCase, tagged
 
+from .common import FakeCyclosUsers, add_group_rule
+
 REQUEST_PATH = "odoo.addons.lcc_cyclos_base.models.res_alt_currency.requests.request"
 CYCLOS_WEB_URL = "https://cyclos.example.test"
 
@@ -20,19 +22,6 @@ def _registration_response(cyclos_id="1234", login="868256"):
     )
     return json.dumps(
         {"user": {"id": cyclos_id}, "status": "active", "principals": principals}
-    )
-
-
-def add_group_rule(currency, reference="members", name="Everyone", **values):
-    """Add to ``currency`` a rule giving the Cyclos group ``reference``."""
-    group = currency._cyclos_group_for_reference(reference)
-    return currency.env["cyclos.group.rule"].create(
-        {
-            "alt_currency_id": currency.id,
-            "name": name,
-            "cyclos_group_id": group.id,
-            **values,
-        }
     )
 
 
@@ -222,11 +211,13 @@ class TestCyclosRestCall(TransactionCase):
 
     def _registration_payload(self, currency, partner, response_text=None):
         """Register ``partner`` on ``currency``; return the JSON sent to Cyclos."""
-        (sent,) = self._sent_requests(
-            lambda: partner._cyclos_add_user(currency),
-            response_text=response_text or _registration_response(),
+        cyclos = FakeCyclosUsers(
+            registration=json.loads(response_text or _registration_response())
         )
-        return json.loads(sent[-1]["data"])
+        with patch(REQUEST_PATH, side_effect=cyclos):
+            partner._cyclos_add_user(currency)
+        (payload,) = cyclos.sent("post", "/users")
+        return payload
 
     def _password_setup_mails(self, partner):
         return self.env["mail.mail"].search(

@@ -180,7 +180,7 @@ class TestCyclosUserFieldsSync(CyclosUserFieldsCase):
         self.assertFalse(wallet.cyclos_user_sync_needed)
 
     def test_created_wallet_is_not_sent_again(self):
-        currency = self._currency({"city": "partner_id.city"})
+        currency = self._currency({"name": "partner_id.name", "city": "partner_id.city"})
         partner = self.env["res.partner"].create(
             {"name": "New holder", "email": "new@example.test", "city": "Nantes"}
         )
