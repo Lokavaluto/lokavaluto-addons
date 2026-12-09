@@ -83,12 +83,33 @@ class TestCyclosUserAddress(CyclosUserFieldsCase):
 
     def test_user_without_address_gets_a_hidden_default_one(self):
         cyclos = self._cyclos(addresses={})
-        self._sync({"address.city": "partner_id.city"}, cyclos)
+        self._sync(
+            {
+                "address.addressLine1": "partner_id.street",
+                "address.zip": "partner_id.zip",
+                "address.city": "partner_id.city",
+            },
+            cyclos,
+            street="1 rue X",
+            zip="44000",
+        )
         (sent,) = cyclos.sent("post", "/77/addresses")
         self.assertEqual(
             sent,
-            {"name": "Address 1", "city": "Nantes", "defaultAddress": True, "hidden": True},
+            {
+                "name": "Address 1",
+                "addressLine1": "1 rue X",
+                "zip": "44000",
+                "city": "Nantes",
+                "defaultAddress": True,
+                "hidden": True,
+            },
         )
+
+    def test_label_alone_creates_no_address(self):
+        cyclos = self._cyclos(addresses={})
+        self._sync({"address.name": "partner_id.name"}, cyclos)
+        self.assertFalse(cyclos.sent("post", "/77/addresses"))
 
     def test_no_address_is_created_from_empty_fields(self):
         cyclos = self._cyclos(addresses={})
@@ -154,6 +175,12 @@ class TestCyclosUserAddress(CyclosUserFieldsCase):
         with self.assertRaisesRegex(UserError, "address.location.longitude"):
             self._sent_location("partner_id.partner_latitude", '""')
 
+    def test_position_with_one_coordinate_mapped_is_refused(self):
+        cyclos = self._cyclos()
+        with self.assertRaisesRegex(UserError, "address.location.longitude"):
+            self._sync({"address.location.latitude": '""'}, cyclos)
+        self.assertFalse(cyclos.sent("put", "/addresses/5"))
+
     def test_position_that_is_not_a_number_is_refused(self):
         with self.assertRaisesRegex(UserError, "Holder"):
             self._sent_location('"north"', '"west"')
@@ -178,13 +205,29 @@ class TestCyclosUserAddress(CyclosUserFieldsCase):
 
     def test_creation_sends_the_address_of_the_lines(self):
         payload = self._create(
-            {"address.city": "partner_id.city", "address.zip": "partner_id.zip"},
+            {
+                "name": "partner_id.name",
+                "address.name": '"Home"',
+                "address.addressLine1": "partner_id.street",
+                "address.city": "partner_id.city",
+                "address.zip": "partner_id.zip",
+            },
             FakeCyclosUsers(),
+            street="1 rue X",
             zip="44000",
         )
         self.assertEqual(
             payload["addresses"],
-            [{"city": "Nantes", "zip": "44000", "defaultAddress": True, "hidden": True}],
+            [
+                {
+                    "name": "Home",
+                    "addressLine1": "1 rue X",
+                    "city": "Nantes",
+                    "zip": "44000",
+                    "defaultAddress": True,
+                    "hidden": True,
+                }
+            ],
         )
         self.assertNotIn("address.city", payload["customValues"])
 

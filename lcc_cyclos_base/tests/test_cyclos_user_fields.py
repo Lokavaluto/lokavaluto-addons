@@ -1,142 +1,15 @@
-import json
-from unittest.mock import MagicMock, patch
-
-import requests
+from unittest.mock import patch
 
 from odoo.exceptions import UserError, ValidationError
 from odoo.tests.common import TransactionCase
 
-from .test_res_alt_currency import add_group_rule
-
-REQUEST_PATH = "odoo.addons.lcc_cyclos_base.models.res_alt_currency.requests.request"
-## Cyclos group of the users of the fake Cyclos, as Cyclos returns it.
-MEMBERS = {"id": "100", "internalName": "members", "name": "Members"}
-PROFESSIONAL = {"id": "200", "internalName": "professional", "name": "Professionals"}
-## Address configuration of the fake Cyclos (that of the Moneko Cyclos).
-ADDRESS_CONFIGURATION = {
-    "enabledFields": ["addressLine1", "addressLine2", "zip", "city"],
-    "requiredFields": ["addressLine1", "zip", "city"],
-    "availability": "required",
-}
-
-
-class FakeCyclosUsers:
-    """Stand-in for ``requests.request`` answering the Cyclos user calls.
-
-    ``edit_data`` maps a Cyclos user id to the ``user`` object that
-    ``GET /users/{id}/data-for-edit`` returns; ``refuse`` lists the user
-    ids whose update Cyclos refuses; ``editable`` lists the fields Cyclos
-    lets Odoo set, when creating or editing a user; ``groups`` maps a
-    Cyclos user id to its group, as ``GET /{user}/group`` returns it
-    (``MEMBERS`` for the others); ``registration_groups`` is the answer of
-    ``GET /users/groups-for-registration``; ``addresses`` maps a Cyclos
-    user id to its addresses as ``GET /{user}/addresses/list-data`` lists
-    them, and ``address_edit`` an address id to the ``address`` object of
-    ``GET /addresses/{id}/data-for-edit``; ``address_configuration`` is
-    the address configuration of Cyclos; ``unreachable`` makes every call
-    fail as when Cyclos cannot be reached.
-    """
-
-    def __init__(
-        self,
-        edit_data=None,
-        refuse=(),
-        editable=("name", "username", "email", "city", "other", "address"),
-        groups=None,
-        registration_groups=(),
-        addresses=None,
-        address_edit=None,
-        address_configuration=None,
-        unreachable=False,
-    ):
-        self.edit_data = edit_data or {}
-        self.refuse = set(refuse)
-        self.groups = groups or {}
-        self.registration_groups = list(registration_groups)
-        self.addresses = addresses or {}
-        self.address_edit = address_edit or {}
-        self.address_configuration = address_configuration or ADDRESS_CONFIGURATION
-        self.unreachable = unreachable
-        self.field_actions = {name: {"edit": True} for name in editable}
-        self.calls = []
-
-    def sent(self, method, path):
-        return [
-            json.loads(kw["data"])
-            for m, url, kw in self.calls
-            if m.lower() == method and url.endswith(path)
-        ]
-
-    def __call__(self, method, url, **kwargs):
-        self.calls.append((method, url, kwargs))
-        if self.unreachable:
-            raise requests.exceptions.ConnectionError("Cyclos is unreachable")
-        if url.endswith("/users/groups-for-registration"):
-            return MagicMock(text=json.dumps(self.registration_groups))
-        if url.endswith("/group"):
-            user_id = url.rsplit("/", 2)[1]
-            group = self.groups.get(user_id, MEMBERS)
-            return MagicMock(text=json.dumps({"group": group, "status": "active"}))
-        if "/addresses" in url:
-            return self._address_call(method.lower(), url)
-        if url.endswith("/data-for-edit"):
-            user_id = url.split("/users/")[1].split("/")[0]
-            return MagicMock(
-                text=json.dumps(
-                    {
-                        "user": self.edit_data[user_id],
-                        "profileFieldActions": self.field_actions,
-                    }
-                )
-            )
-        if "/users/data-for-new" in url:
-            return MagicMock(
-                text=json.dumps(
-                    {
-                        "profileFieldActions": self.field_actions,
-                        "addressConfiguration": {**self.address_configuration, "edit": True},
-                    }
-                )
-            )
-        if method.lower() == "put":
-            user_id = url.rsplit("/", 1)[1]
-            if user_id in self.refuse:
-                raise ValueError("Cyclos serveur complained about:\n  - refused")
-            return MagicMock(text="")
-        if method.lower() == "post" and url.endswith("/users"):
-            return MagicMock(
-                text=json.dumps(
-                    {
-                        "user": {"id": "1234"},
-                        "status": "active",
-                        "principals": [
-                            {"type": {"internalName": "username"}, "value": "868256"}
-                        ],
-                    }
-                )
-            )
-        return MagicMock(text="{}")
-
-    def _address_call(self, method, url):
-        """Answer the calls on the addresses of Cyclos users."""
-        parts = url.split("/api/", 1)[1].split("/")
-        if parts[0] == "addresses":
-            address_id = parts[1]
-            if parts[-1] == "data-for-edit":
-                data = {"address": self.address_edit[address_id], **self.address_configuration}
-                return MagicMock(text=json.dumps(data))
-            if address_id in self.refuse:
-                raise ValueError("Cyclos serveur complained about:\n  - address refused")
-            return MagicMock(text="")
-        user_id = parts[0]
-        if parts[-1] == "list-data":
-            data = {"addresses": self.addresses.get(user_id, []), "canCreate": True}
-            return MagicMock(text=json.dumps(data))
-        if parts[-1] == "data-for-new":
-            data = {"address": {"name": "Address 1"}, **self.address_configuration}
-            return MagicMock(text=json.dumps(data))
-        return MagicMock(text=json.dumps("999"))
-
+from .common import (
+    MEMBERS,
+    PROFESSIONAL,
+    REQUEST_PATH,
+    FakeCyclosUsers,
+    add_group_rule,
+)
 
 class CyclosUserFieldsCase(TransactionCase):
     """Currencies with a Cyclos user field mapping, and their wallets."""
@@ -348,12 +221,12 @@ class TestCyclosUserFields(CyclosUserFieldsCase):
 
     ## Sending to Cyclos
 
-    def test_creation_sends_mapped_fields(self):
+    def test_creation_sends_the_mapped_fields_only(self):
         currency = self._currency(
             {"city": "partner_id.city", "name": '"Mapped name"'}
         )
         partner = self.env["res.partner"].create(
-            {"name": "New holder", "email": "new@example.test", "city": "Nantes"}
+            {"name": "New holder", "email": "new@example.test", "city": "Nantes", "street": "1 rue X"}
         )
         cyclos = FakeCyclosUsers()
         with patch(REQUEST_PATH, side_effect=cyclos):
@@ -361,7 +234,8 @@ class TestCyclosUserFields(CyclosUserFieldsCase):
         (payload,) = cyclos.sent("post", "/users")
         self.assertEqual(payload["customValues"], {"city": "Nantes"})
         self.assertEqual(payload["name"], "Mapped name")
-        self.assertEqual(payload["email"], "new@example.test")
+        for unmapped in ("email", "username", "addresses"):
+            self.assertNotIn(unmapped, payload)
 
     def test_sync_updates_mapped_fields_and_keeps_the_others(self):
         currency = self._currency({"city": "partner_id.city", "email": "partner_id.email"})

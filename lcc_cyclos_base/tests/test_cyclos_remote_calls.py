@@ -11,7 +11,7 @@ from odoo.addons.component.core import WorkContext
 from odoo.addons.component.tests.common import TransactionComponentCase
 from odoo.addons.lcc_lokavaluto_app_connection.tests.common import as_new_request
 
-from .test_res_alt_currency import add_group_rule
+from .common import FakeCyclosUsers, add_group_rule
 
 REQUESTS = "odoo.addons.lcc_cyclos_base.models.res_alt_currency.requests.request"
 
@@ -261,9 +261,9 @@ class TestCyclosRemoteCalls(TransactionComponentCase):
             .with_user(manager)
             .create({"partner_id": partner.id, "alt_currency_id": self.currency.id})
         )
-        with patch(REQUESTS, side_effect=cyclos_response):
+        with patch(REQUESTS, side_effect=FakeCyclosUsers()):
             wizard.create_cyclos_wallet()
-        self.assertEqual(partner.lcc_backend_ids.cyclos_id, "424242")
+        self.assertEqual(partner.lcc_backend_ids.cyclos_id, "1234")
 
     def test_member_login_sets_cyclos_password_and_token(self):
         """The app login hands the member's password and a session to Cyclos."""

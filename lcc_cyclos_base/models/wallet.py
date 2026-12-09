@@ -13,8 +13,10 @@ from odoo.exceptions import UserError
 from odoo.addons.lcc_lokavaluto_app_connection import tools
 
 from .cyclos_user_field import (
+    ADDRESS_PREFIX,
     NEW_CYCLOS_ADDRESS,
     dump_cyclos_values,
+    has_address,
     split_cyclos_values,
     watched_path,
 )
@@ -592,12 +594,21 @@ class ResPartnerBackend(models.Model):
             )
             edit_data = json.loads(res.text)
             address_request = record._cyclos_address_request(address_values)
+            address_configuration = address_request and address_request[3]
             ## Everything is checked before anything is sent.
             currency._cyclos_check_editable(
+                values, edit_data["profileFieldActions"], holder, address_configuration
+            )
+            required = currency._cyclos_required_fields(edit_data, address_configuration)
+            currency._cyclos_check_required(
                 values,
-                edit_data["profileFieldActions"],
+                required,
                 holder,
-                address_request and address_request[3],
+                record.cyclos_group_id,
+                ## A new address has no value yet for the fields not mapped.
+                complete={name for name in required if name.startswith(ADDRESS_PREFIX)}
+                if address_request and address_request[0] == "POST"
+                else (),
             )
             if user_values:
                 currency._cyclos_rest_call(
@@ -624,8 +635,8 @@ class ResPartnerBackend(models.Model):
 
         Odoo updates the default address of the user, keeping its fields
         that are not mapped; it creates one, hidden, when the user has no
-        address and a field has a value. ``None`` when there is nothing to
-        send.
+        address and the fields describe one (a label or a position alone do
+        not). ``None`` when there is nothing to send.
         """
         self.ensure_one()
         if not address_values:
@@ -654,14 +665,22 @@ class ResPartnerBackend(models.Model):
                     "GET", f"/addresses/{address_id}/data-for-edit"
                 ).text
             )
+            if not data.get("canEdit"):
+                raise UserError(
+                    _("Cyclos does not let Odoo change the address of %s.") % holder
+                )
             return (
                 "PUT",
                 f"/addresses/{address_id}",
                 currency._cyclos_address_payload(address_values, data["address"], holder),
                 data,
             )
-        if not any(address_values.values()):
+        if not has_address(address_values):
             return None
+        if not listing.get("canCreate"):
+            raise UserError(
+                _("Cyclos does not let Odoo give an address to the user of %s.") % holder
+            )
         data = json.loads(
             currency._cyclos_rest_call(
                 "GET", f"/{self.cyclos_id}/addresses/data-for-new"

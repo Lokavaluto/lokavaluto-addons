@@ -1,12 +1,13 @@
 import importlib.util
 import json
 import os
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
 
 from odoo.exceptions import AccessError, UserError, ValidationError
 from odoo.modules.module import get_module_path
 from odoo.tests.common import Form, TransactionCase, new_test_user
 
+from .common import FakeCyclosUsers
 from .test_res_alt_currency import (
     CYCLOS_WEB_URL,
     REQUEST_PATH,
@@ -115,11 +116,11 @@ class TestCyclosRegistrationGroup(CyclosGroupRuleCase):
             [(20, COMPANIES, "professional"), (10, ASSOCIATIONS, "associations")]
         )
         partner = self._partner(is_company=True, tags=["Association"])
-        response = MagicMock(text=_registration_response())
-        with patch(REQUEST_PATH, return_value=response) as request:
+        cyclos = FakeCyclosUsers(registration=json.loads(_registration_response()))
+        with patch(REQUEST_PATH, side_effect=cyclos):
             partner._cyclos_add_user(currency)
-        (call,) = request.call_args_list
-        self.assertEqual(json.loads(call.kwargs["data"])["group"], "associations")
+        (payload,) = cyclos.sent("post", "/users")
+        self.assertEqual(payload["group"], "associations")
 
     def test_registration_refused_when_no_rule_matches(self):
         currency = self._currency([(10, PERSONS, "individual")])

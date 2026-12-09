@@ -54,6 +54,33 @@ class CyclosGroup(models.Model):
                     % group.name
                 )
 
+    @api.constrains("alt_currency_id")
+    def _check_currency_of_users(self):
+        for group in self:
+            lines = self.env["res.alt.currency.cyclos.user.field"].sudo().search(
+                [("group_ids", "in", group.ids)]
+            )
+            rules = self.env["cyclos.group.rule"].sudo().with_context(active_test=False).search(
+                [("cyclos_group_id", "=", group.id)]
+            )
+            if (lines.currency_id | rules.alt_currency_id) - group.alt_currency_id:
+                raise ValidationError(
+                    _("The Cyclos group %s is used by another currency.") % group.name
+                )
+
+    @api.ondelete(at_uninstall=False)
+    def _unlink_unless_used_by_lines(self):
+        """Deleting a group would silently make the lines naming only it
+        apply to all groups."""
+        lines = self.env["res.alt.currency.cyclos.user.field"].sudo().search(
+            [("group_ids", "in", self.ids)]
+        )
+        if lines:
+            raise ValidationError(
+                _("Cyclos user fields name these groups: %s. Remove them from the lines first.")
+                % ", ".join(lines.group_ids.filtered(lambda g: g in self).mapped("name"))
+            )
+
     def name_get(self):
         return [
             (

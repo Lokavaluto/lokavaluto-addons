@@ -549,8 +549,10 @@ msgid "Currency"
 msgstr ""
 
 #. module: lcc_cyclos_base
-#: model:ir.model.fields,field_description:lcc_cyclos_base.field_cyclos_group_rule__cyclos_group
-#: model:ir.model.fields,field_description:lcc_cyclos_base.field_cyclos_group_rule_preview__cyclos_group
+#: model:ir.model,name:lcc_cyclos_base.model_cyclos_group
+#: model:ir.model.fields,field_description:lcc_cyclos_base.field_cyclos_group_rule__cyclos_group_id
+#: model:ir.model.fields,field_description:lcc_cyclos_base.field_cyclos_group_rule_preview__cyclos_group_id
+#: model:ir.model.fields,field_description:lcc_cyclos_base.field_res_partner_backend__cyclos_group_id
 msgid "Cyclos group"
 msgstr ""
 
@@ -585,14 +587,6 @@ msgstr ""
 #: model:ir.model.fields,field_description:lcc_cyclos_base.field_cyclos_group_rule__partner_domain
 #: model_terms:ir.ui.view,arch_db:lcc_cyclos_base.cyclos_group_rule_view_form
 msgid "Holders"
-msgstr ""
-
-#. module: lcc_cyclos_base
-#: model:ir.model.fields,help:lcc_cyclos_base.field_cyclos_group_rule__cyclos_group
-#: model:ir.model.fields,help:lcc_cyclos_base.field_cyclos_group_rule_preview__cyclos_group
-msgid ""
-"Internal name of the Cyclos group in which Odoo creates the user (``GET "
-"/api/users/groups-for-registration`` lists them)."
 msgstr ""
 
 #. module: lcc_cyclos_base
@@ -672,13 +666,6 @@ msgstr ""
 #. odoo-python
 #: code:addons/lcc_cyclos_base/models/cyclos_group_rule.py:0
 #, python-format
-msgid "The Cyclos group of rule %s is empty."
-msgstr ""
-
-#. module: lcc_cyclos_base
-#. odoo-python
-#: code:addons/lcc_cyclos_base/models/cyclos_group_rule.py:0
-#, python-format
 msgid "The holder domain of rule %s is invalid: %s"
 msgstr ""
 
@@ -694,11 +681,6 @@ msgstr ""
 #: code:addons/lcc_cyclos_base/models/res_alt_currency.py:0
 #, python-format
 msgid "%(done)s users updated, %(failed)s failed."
-msgstr ""
-
-#. module: lcc_cyclos_base
-#: model:ir.model.constraint,message:lcc_cyclos_base.constraint_res_alt_currency_cyclos_user_field_cyclos_field_unique
-msgid "A Cyclos field can be mapped only once per currency."
 msgstr ""
 
 #. module: lcc_cyclos_base
@@ -790,13 +772,6 @@ msgid "ID"
 msgstr ""
 
 #. module: lcc_cyclos_base
-#: model:ir.model.fields,help:lcc_cyclos_base.field_res_alt_currency_cyclos_user_field__name
-msgid ""
-"Internal name of the field of the Cyclos user: ``name``, ``username``, "
-"``email``, or a custom field."
-msgstr ""
-
-#. module: lcc_cyclos_base
 #: model:ir.model.fields,field_description:lcc_cyclos_base.field_create_cyclos_wallet____last_update
 #: model:ir.model.fields,field_description:lcc_cyclos_base.field_cyclos_group_rule____last_update
 #: model:ir.model.fields,field_description:lcc_cyclos_base.field_cyclos_group_rule_preview____last_update
@@ -869,4 +844,204 @@ msgid ""
 "Cyclos does not let Odoo set the fields %(fields)s of the user of "
 "%(holder)s: remove them from the Cyclos user fields of %(currency)s, or give"
 " Odoo's Cyclos account the right to edit them."
+msgstr ""
+
+#. module: lcc_cyclos_base
+#. odoo-python
+#: code:addons/lcc_cyclos_base/models/cyclos_user_field.py:0
+#, python-format
+msgid "%(field)s is not a field of Cyclos addresses: use one of %(address)s."
+msgstr ""
+
+#. module: lcc_cyclos_base
+#: model:ir.model.constraint,message:lcc_cyclos_base.constraint_cyclos_group_cyclos_id_unique
+#: model:ir.model.constraint,message:lcc_cyclos_base.constraint_cyclos_group_internal_name_unique
+msgid "A Cyclos group appears only once per currency."
+msgstr ""
+
+#. module: lcc_cyclos_base
+#. odoo-python
+#: code:addons/lcc_cyclos_base/models/wallet.py:0
+#, python-format
+msgid "Cyclos does not let Odoo change the address of %s."
+msgstr ""
+
+#. module: lcc_cyclos_base
+#. odoo-python
+#: code:addons/lcc_cyclos_base/models/wallet.py:0
+#, python-format
+msgid "Cyclos does not let Odoo give an address to the user of %s."
+msgstr ""
+
+#. module: lcc_cyclos_base
+#. odoo-python
+#: code:addons/lcc_cyclos_base/models/wallet.py:0
+#, python-format
+msgid ""
+"Cyclos gives the user of %(holder)s %(count)s default addresses: Odoo cannot"
+" tell which address to update."
+msgstr ""
+
+#. module: lcc_cyclos_base
+#: model:ir.model.fields,help:lcc_cyclos_base.field_cyclos_group_rule__cyclos_group_id
+#: model:ir.model.fields,help:lcc_cyclos_base.field_cyclos_group_rule_preview__cyclos_group_id
+msgid ""
+"Cyclos group in which Odoo creates the user, among the groups of the "
+"currency."
+msgstr ""
+
+#. module: lcc_cyclos_base
+#: model:ir.model.fields,field_description:lcc_cyclos_base.field_res_alt_currency__cyclos_group_ids
+#: model:ir.model.fields,field_description:lcc_cyclos_base.field_res_alt_currency_cyclos_user_field__group_ids
+#: model_terms:ir.ui.view,arch_db:lcc_cyclos_base.res_alt_currency_cyclos_view_form
+msgid "Cyclos groups"
+msgstr ""
+
+#. module: lcc_cyclos_base
+#. odoo-python
+#: code:addons/lcc_cyclos_base/models/res_alt_currency.py:0
+#, python-format
+msgid ""
+"Cyclos requires %(fields)s of the users of the group %(group)s, but the "
+"Cyclos user fields of %(currency)s give no value to them for %(holder)s."
+msgstr ""
+
+#. module: lcc_cyclos_base
+#. odoo-python
+#: code:addons/lcc_cyclos_base/models/cyclos_group.py:0
+#, python-format
+msgid ""
+"Cyclos user fields name these groups: %s. Remove them from the lines first."
+msgstr ""
+
+#. module: lcc_cyclos_base
+#: model:ir.model.fields,help:lcc_cyclos_base.field_res_partner_backend__cyclos_group_id
+msgid ""
+"Group of the Cyclos user of this wallet, as Odoo last read it: when it "
+"creates the user, and from Cyclos before sending the fields of the user."
+msgstr ""
+
+#. module: lcc_cyclos_base
+#: model:ir.model.fields,help:lcc_cyclos_base.field_res_alt_currency__cyclos_group_ids
+msgid "Groups of the users of the Cyclos server, loaded from Cyclos."
+msgstr ""
+
+#. module: lcc_cyclos_base
+#: model:ir.model.fields,help:lcc_cyclos_base.field_res_alt_currency_cyclos_user_field__group_ids
+msgid ""
+"Groups whose users get this line; empty for all groups. For a user of a "
+"group, a line naming the group replaces the line of the same Cyclos field "
+"for all groups."
+msgstr ""
+
+#. module: lcc_cyclos_base
+#: model:ir.model.fields,field_description:lcc_cyclos_base.field_cyclos_group__internal_name
+msgid "Internal name"
+msgstr ""
+
+#. module: lcc_cyclos_base
+#: model:ir.model.fields,help:lcc_cyclos_base.field_res_alt_currency_cyclos_user_field__name
+msgid ""
+"Internal name of the field of the Cyclos user: ``name``, ``username``, "
+"``email``, a custom field, or ``address.<field>`` for a field of its default"
+" address (``address.city``, ``address.location.latitude``...)."
+msgstr ""
+
+#. module: lcc_cyclos_base
+#: model:ir.model.fields,help:lcc_cyclos_base.field_cyclos_group__internal_name
+msgid ""
+"Internal name of the group in Cyclos; Cyclos groups without one are "
+"designated by their id."
+msgstr ""
+
+#. module: lcc_cyclos_base
+#: model:ir.model.fields,field_description:lcc_cyclos_base.field_cyclos_group__name
+msgid "Label"
+msgstr ""
+
+#. module: lcc_cyclos_base
+#: model_terms:ir.ui.view,arch_db:lcc_cyclos_base.res_alt_currency_cyclos_view_form
+msgid "Load groups from Cyclos"
+msgstr ""
+
+#. module: lcc_cyclos_base
+#. odoo-python
+#: code:addons/lcc_cyclos_base/models/cyclos_user_field.py:0
+#, python-format
+msgid ""
+"Odoo cannot set the field %(field)s of Cyclos users: phones, images and "
+"account numbers are not sent, and the address is given field by field "
+"(%(address)s)."
+msgstr ""
+
+#. module: lcc_cyclos_base
+#. odoo-python
+#: code:addons/lcc_cyclos_base/models/res_alt_currency.py:0
+#, python-format
+msgid ""
+"The Cyclos addresses of the user of %(holder)s do not use %(fields)s: Cyclos"
+" would empty them. Remove them from the Cyclos user fields of %(currency)s, "
+"or use them in the address configuration of Cyclos."
+msgstr ""
+
+#. module: lcc_cyclos_base
+#. odoo-python
+#: code:addons/lcc_cyclos_base/models/cyclos_user_field.py:0
+#, python-format
+msgid ""
+"The Cyclos field %(field)s of %(currency)s has several lines for all groups."
+msgstr ""
+
+#. module: lcc_cyclos_base
+#. odoo-python
+#: code:addons/lcc_cyclos_base/models/cyclos_user_field.py:0
+#, python-format
+msgid ""
+"The Cyclos field %(field)s of %(currency)s has several lines for the group "
+"%(group)s."
+msgstr ""
+
+#. module: lcc_cyclos_base
+#. odoo-python
+#: code:addons/lcc_cyclos_base/models/cyclos_user_field.py:0
+#, python-format
+msgid "The Cyclos field %s names a group of another currency."
+msgstr ""
+
+#. module: lcc_cyclos_base
+#. odoo-python
+#: code:addons/lcc_cyclos_base/models/cyclos_group.py:0
+#, python-format
+msgid "The Cyclos group %s has neither internal name nor id."
+msgstr ""
+
+#. module: lcc_cyclos_base
+#. odoo-python
+#: code:addons/lcc_cyclos_base/models/cyclos_group.py:0
+#, python-format
+msgid "The Cyclos group %s is used by another currency."
+msgstr ""
+
+#. module: lcc_cyclos_base
+#. odoo-python
+#: code:addons/lcc_cyclos_base/models/cyclos_group_rule.py:0
+#, python-format
+msgid "The Cyclos group of rule %s is not a group of its currency."
+msgstr ""
+
+#. module: lcc_cyclos_base
+#. odoo-python
+#: code:addons/lcc_cyclos_base/models/res_alt_currency.py:0
+#, python-format
+msgid ""
+"The address of %(holder)s needs both a latitude and a longitude, or neither:"
+" map both %(latitude)s and %(longitude)s in the Cyclos user fields of "
+"%(currency)s."
+msgstr ""
+
+#. module: lcc_cyclos_base
+#. odoo-python
+#: code:addons/lcc_cyclos_base/models/res_alt_currency.py:0
+#, python-format
+msgid "The position of the address of %(holder)s is not a number: %(error)s"
 msgstr ""
