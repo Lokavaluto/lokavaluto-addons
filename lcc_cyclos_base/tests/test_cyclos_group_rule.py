@@ -11,6 +11,7 @@ from .test_res_alt_currency import (
     CYCLOS_WEB_URL,
     REQUEST_PATH,
     _registration_response,
+    add_group_rule,
 )
 
 PERSONS = "[('is_company', '=', False)]"
@@ -21,7 +22,7 @@ ASSOCIATIONS = "[('category_id.name', '=', 'Association')]"
 class CyclosGroupRuleCase(TransactionCase):
     def _currency(self, rules, ident="currencyR"):
         """Create a Cyclos currency with ``rules``: (sequence, domain, group)."""
-        return self.env["res.alt.currency"].create(
+        currency = self.env["res.alt.currency"].create(
             {
                 "name": f"Currency {ident}",
                 "ident": ident,
@@ -33,21 +34,13 @@ class CyclosGroupRuleCase(TransactionCase):
                 "cyclos_server_login": "611424",
                 "cyclos_server_password": "secret",
                 "cyclos_web_url": CYCLOS_WEB_URL,
-                "cyclos_group_rule_ids": [
-                    (
-                        0,
-                        0,
-                        {
-                            "name": group,
-                            "sequence": sequence,
-                            "partner_domain": domain,
-                            "cyclos_group": group,
-                        },
-                    )
-                    for sequence, domain, group in rules
-                ],
             }
         )
+        for sequence, domain, group in rules:
+            add_group_rule(
+                currency, group, name=group, sequence=sequence, partner_domain=domain
+            )
+        return currency
 
     def _partner(self, is_company=False, tags=()):
         self._partners_created = getattr(self, "_partners_created", 0) + 1
@@ -61,7 +54,7 @@ class CyclosGroupRuleCase(TransactionCase):
         )
 
     def _group_for(self, currency, partner):
-        return currency.cyclos_group_rule_for_partner(partner).cyclos_group
+        return currency.cyclos_group_rule_for_partner(partner).cyclos_group_id.reference()
 
 
 class TestCyclosGroupRuleResolution(CyclosGroupRuleCase):
@@ -89,7 +82,7 @@ class TestCyclosGroupRuleResolution(CyclosGroupRuleCase):
             [(10, PERSONS, "archived-group"), (20, PERSONS, "individual")]
         )
         currency.cyclos_group_rule_ids.filtered(
-            lambda r: r.cyclos_group == "archived-group"
+            lambda r: r.cyclos_group_id.internal_name == "archived-group"
         ).active = False
         self.assertEqual(self._group_for(currency, self._partner()), "individual")
 
@@ -103,9 +96,17 @@ class TestCyclosGroupRuleResolution(CyclosGroupRuleCase):
             with self.subTest(domain=domain), self.assertRaises(ValidationError):
                 self._currency([(10, domain, "individual")])
 
-    def test_empty_group_is_refused(self):
+    def test_group_of_another_currency_is_refused(self):
+        other = self._currency([(10, PERSONS, "individual")], ident="other")
+        currency = self._currency([])
         with self.assertRaises(ValidationError):
-            self._currency([(10, PERSONS, "  ")])
+            self.env["cyclos.group.rule"].create(
+                {
+                    "alt_currency_id": currency.id,
+                    "name": "Persons",
+                    "cyclos_group_id": other.cyclos_group_ids.id,
+                }
+            )
 
 
 class TestCyclosRegistrationGroup(CyclosGroupRuleCase):
@@ -132,11 +133,12 @@ class TestCyclosRegistrationGroup(CyclosGroupRuleCase):
 
     def test_rule_added_from_currency_form(self):
         currency = self._currency([])
+        group = currency._cyclos_group_for_reference("individual")
         with Form(currency) as form:
             with form.cyclos_group_rule_ids.new() as rule:
                 rule.name = "Persons"
                 rule.partner_domain = PERSONS
-                rule.cyclos_group = "individual"
+                rule.cyclos_group_id = group
         self.assertEqual(self._group_for(currency, self._partner()), "individual")
 
     def test_rules_are_edited_by_currency_administrators_only(self):
@@ -148,9 +150,10 @@ class TestCyclosRegistrationGroup(CyclosGroupRuleCase):
         )
         currency = self._currency([(10, PERSONS, "individual")])
         rule = currency.cyclos_group_rule_ids
-        self.assertEqual(rule.with_user(manager).cyclos_group, "individual")
+        self.assertEqual(rule.with_user(manager).cyclos_group_id.reference(), "individual")
+        other = currency._cyclos_group_for_reference("other")
         with self.assertRaises(AccessError):
-            rule.with_user(manager).cyclos_group = "other"
+            rule.with_user(manager).cyclos_group_id = other
 
 
 class TestCyclosGroupRulePreview(CyclosGroupRuleCase):
@@ -166,7 +169,7 @@ class TestCyclosGroupRulePreview(CyclosGroupRuleCase):
         partner = self._partner(is_company=True, tags=["Association"])
         with patch(REQUEST_PATH) as request:
             preview = self._preview(currency, partner)
-            self.assertEqual(preview.cyclos_group, "associations")
+            self.assertEqual(preview.cyclos_group_id.reference(), "associations")
             self.assertEqual(preview.rule_id.sequence, 10)
         request.assert_not_called()
         self.assertFalse(partner.lcc_backend_ids)
@@ -182,13 +185,13 @@ class TestCyclosGroupRulePreview(CyclosGroupRuleCase):
             view=action.view_id,
         )
         form.partner_id = partner
-        self.assertEqual(form.cyclos_group, "individual")
+        self.assertEqual(form.cyclos_group_id.reference(), "individual")
 
     def test_preview_tells_when_no_rule_matches(self):
         currency = self._currency([(10, PERSONS, "individual")])
         preview = self._preview(currency, self._partner(is_company=True))
         self.assertFalse(preview.rule_id)
-        self.assertFalse(preview.cyclos_group)
+        self.assertFalse(preview.cyclos_group_id)
         self.assertTrue(preview.message)
 
 
@@ -237,9 +240,67 @@ class TestCyclosGroupRuleMigration(TransactionCase):
         person = self.env["res.partner"].create({"name": "P"})
         company = self.env["res.partner"].create({"name": "C", "is_company": True})
         rule_for = currency.cyclos_group_rule_for_partner
-        self.assertEqual(rule_for(person).cyclos_group, "individual")
-        self.assertEqual(rule_for(company).cyclos_group, "professional")
+        self.assertEqual(rule_for(person).cyclos_group_id.reference(), "individual")
+        self.assertEqual(rule_for(company).cyclos_group_id.reference(), "professional")
         self.assertFalse(
             {"cyclos_user_group_person", "cyclos_user_group_company"}
             & self._column_names()
         )
+
+
+class TestCyclosGroupRuleNamesMigration(CyclosGroupRuleCase):
+    """Rules keep the group they named, now one of the currency's groups."""
+
+    def _migrate(self):
+        path = get_module_path("lcc_cyclos_base")
+        spec = importlib.util.spec_from_file_location(
+            "lcc_cyclos_base_post_migrate_16_0_1_7_0",
+            os.path.join(path, "migrations", "16.0.1.7.0", "post-migrate.py"),
+        )
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        module.migrate(self.env.cr, "16.0.1.6.0")
+        self.env.invalidate_all()
+
+    def _old_column(self, rule, name):
+        """Simulate the group name column of version 16.0.1.6.0."""
+        self.env.flush_all()
+        cr = self.env.cr
+        cr.execute("ALTER TABLE cyclos_group_rule ADD COLUMN cyclos_group varchar")
+        cr.execute("ALTER TABLE cyclos_group_rule ALTER COLUMN cyclos_group_id DROP NOT NULL")
+        cr.execute(
+            "UPDATE cyclos_group_rule SET cyclos_group = %s, cyclos_group_id = NULL "
+            "WHERE id = %s",
+            (name, rule.id),
+        )
+
+    def test_named_groups_become_groups_of_the_currency(self):
+        currency = self._currency([(10, PERSONS, "individual"), (20, COMPANIES, "pro")])
+        persons, companies = currency.cyclos_group_rule_ids.sorted("sequence")
+        known = companies.cyclos_group_id
+        self._old_column(persons, " individual-old ")
+        self.env.cr.execute(
+            "UPDATE cyclos_group_rule SET cyclos_group = 'pro' WHERE id = %s",
+            (companies.id,),
+        )
+        self.env.cr.execute(
+            "UPDATE cyclos_group_rule SET cyclos_group_id = NULL WHERE id = %s",
+            (companies.id,),
+        )
+        self._migrate()
+        self.assertEqual(persons.cyclos_group_id.internal_name, "individual-old")
+        self.assertEqual(persons.cyclos_group_id.alt_currency_id, currency)
+        self.assertEqual(companies.cyclos_group_id, known)
+        self.env.cr.execute(
+            "SELECT 1 FROM information_schema.columns "
+            "WHERE table_name = 'cyclos_group_rule' AND column_name = 'cyclos_group'"
+        )
+        self.assertFalse(self.env.cr.fetchone())
+
+    def test_group_named_by_id_gets_that_id(self):
+        currency = self._currency([(10, PERSONS, "individual")])
+        self._old_column(currency.cyclos_group_rule_ids, "4036693599961653096")
+        self._migrate()
+        group = currency.cyclos_group_rule_ids.cyclos_group_id
+        self.assertEqual(group.cyclos_id, "4036693599961653096")
+        self.assertFalse(group.internal_name)

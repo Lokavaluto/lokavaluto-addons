@@ -24,6 +24,19 @@
                     <field name="cyclos_password_setup_return_page" placeholder="odooRedirect" />
                     <field name="cyclos_date_last_reconversion_check" />
                   </group>
+                  <group name="cyclos_groups" string="Cyclos groups">
+                    <field name="cyclos_group_ids" nolabel="1" colspan="2">
+                      <tree editable="bottom">
+                        <field name="name" />
+                        <field name="internal_name" />
+                        <field name="cyclos_id" />
+                      </tree>
+                    </field>
+                    <button name="cyclos_load_groups" type="object"
+                        string="Load groups from Cyclos" class="btn-secondary"
+                        colspan="2"
+                        attrs="{'invisible': [('id', '=', False)]}" />
+                  </group>
                   <group name="cyclos_group_rules" string="Cyclos groups of new wallets">
                     <field name="cyclos_group_rule_ids" nolabel="1" colspan="2"
                         context="{'active_test': False, 'default_alt_currency_id': id}" />

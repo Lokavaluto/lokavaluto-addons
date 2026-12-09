@@ -9,7 +9,7 @@
                 <field name="sequence" widget="handle" />
                 <field name="name" />
                 <field name="partner_domain" />
-                <field name="cyclos_group" />
+                <field name="cyclos_group_id" options="{'no_create': True}" />
                 <field name="active" widget="boolean_toggle" />
             </tree>
         </field>
@@ -32,7 +32,7 @@
                     <group>
                         <field name="alt_currency_id" />
                         <field name="sequence" />
-                        <field name="cyclos_group" />
+                        <field name="cyclos_group_id" options="{'no_create': True}" />
                     </group>
                     <group name="domain" string="Holders">
                         <field name="partner_domain" nolabel="1" colspan="2"
@@ -59,7 +59,7 @@
                     </group>
                     <group attrs="{'invisible': ['|', ('alt_currency_id', '=', False), ('partner_id', '=', False)]}">
                         <field name="rule_id" attrs="{'invisible': [('rule_id', '=', False)]}" />
-                        <field name="cyclos_group" attrs="{'invisible': [('rule_id', '=', False)]}" />
+                        <field name="cyclos_group_id" attrs="{'invisible': [('rule_id', '=', False)]}" />
                         <field name="message" nolabel="1" colspan="2"
                             class="text-danger"
                             attrs="{'invisible': [('rule_id', '!=', False)]}" />

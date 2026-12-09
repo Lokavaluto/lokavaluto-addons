@@ -12,6 +12,7 @@
                     attrs="{'invisible': [('type','!=','cyclos')]}">
                     <field name="cyclos_id" />
                     <field name="cyclos_login" />
+                    <field name="cyclos_group_id" options="{'no_create': True}" />
                     <field name="cyclos_password_pending" />
                     <field name="cyclos_status" />
                     <field name="cyclos_create_response" />
