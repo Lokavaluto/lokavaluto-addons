@@ -1,8 +1,9 @@
 import json
 import logging
 import secrets
-import threading
 from collections import defaultdict
+from datetime import datetime
+from decimal import Decimal, InvalidOperation
 from urllib.parse import urlencode
 
 import requests
@@ -13,11 +14,15 @@ from odoo.exceptions import UserError
 from odoo.addons.lcc_lokavaluto_app_connection import tools
 
 from .cyclos_user_field import (
+    ADDRESS_CONFIGURABLE_FIELDS,
+    ADDRESS_LOCATION_FIELDS,
     ADDRESS_PREFIX,
+    CYCLOS_BASIC_USER_FIELDS,
     NEW_CYCLOS_ADDRESS,
     dump_cyclos_values,
     has_address,
     split_cyclos_values,
+    to_cyclos_text,
     watched_path,
 )
 from .res_partner import CYCLOS_LOGIN_PRINCIPAL_TYPE
@@ -50,14 +55,12 @@ NO_CYCLOS_USER_VALUES = dump_cyclos_values({})
 CYCLOS_USER_SYNC_CRON = "lcc_cyclos_base.ir_cron_cyclos_sync_user_fields"
 ## Wallets sent by one run of that action; it runs again for the others.
 CYCLOS_USER_SYNC_BATCH = 50
+CYCLOS_USER_SYNC_TIMEOUT = 30
 ## Key of the data kept until commit time, in ``cr.precommit.data``.
 CYCLOS_USER_FIELDS_PRECOMMIT = "lcc_cyclos_base.cyclos_user_fields"
 CYCLOS_USER_VALUES_GROUPS = (
     "lcc_lokavaluto_app_connection.group_wallet_accounts_manager,base.group_system"
 )
-## Outcomes of a failed sending of the Cyclos user fields.
-CYCLOS_USER_SYNC_REFUSED = "refused"
-CYCLOS_USER_SYNC_FAILED = "failed"
 
 
 class ResPartnerBackend(models.Model):
@@ -138,7 +141,7 @@ class ResPartnerBackend(models.Model):
         groups=CYCLOS_USER_VALUES_GROUPS,
         copy=False,
         help="Fields of the Cyclos user that Cyclos last refused, as JSON: "
-        "Odoo sends them again only from the Synchronize to Cyclos button.",
+        "Odoo does not automatically retry them until the values change.",
     )
     cyclos_user_sync_error = fields.Text(
         string="Cyclos user fields sending error",
@@ -262,7 +265,10 @@ class ResPartnerBackend(models.Model):
                 and values
                 not in (wallet.cyclos_user_values_sent, wallet.cyclos_user_values_refused)
             )
-        if any(self.mapped("cyclos_user_sync_needed")):
+        if any(
+            wallet.cyclos_user_sync_needed and wallet.alt_currency_id.cyclos_user_sync_auto
+            for wallet in self
+        ):
             self._cyclos_user_fields_precommit_data()["trigger"] = True
 
     @api.model_create_multi
@@ -557,80 +563,217 @@ class ResPartnerBackend(models.Model):
                     wallet.id,
                 )
 
-    def cyclos_sync_user_fields(self) -> None:
-        """Read the group of each Cyclos user, then send to Cyclos the fields
-        of the user computed by the mapping of the currency; the fields not
-        mapped keep their Cyclos value."""
-        ## Before reading the group: that already calls Cyclos as its
-        ## administrator.
+    def cyclos_sync_user_fields(self):
+        """Build a preview without sending any changes to Cyclos."""
+        self.ensure_one()
         self._check_cyclos_wallet_write_access()
-        self._cyclos_read_group()
-        self._cyclos_send_user_fields()
+        return self.env["cyclos.user.sync"]._preview(self.alt_currency_id, self, single=True)
 
-    def _cyclos_read_group(self) -> None:
+    def _cyclos_read_group(self, timeout=None) -> None:
         """Record the group that Cyclos gives the user of each wallet: an
         administrator of Cyclos may have moved the user since Odoo last
         read it."""
         for wallet in self:
             currency = wallet.alt_currency_id
             membership = json.loads(
-                currency._cyclos_rest_call("GET", f"/{wallet.cyclos_id}/group").text
+                currency._cyclos_rest_call(
+                    "GET", f"/{wallet.cyclos_id}/group", timeout=timeout
+                ).text
             )
             group = currency._cyclos_group(membership["group"])
             if wallet.cyclos_group_id != group:
                 wallet.cyclos_group_id = group
 
-    def _cyclos_send_user_fields(self) -> None:
-        """Send to Cyclos the fields of its user computed by the mapping of
-        the currency; the fields not mapped keep their Cyclos value."""
-        self._check_cyclos_wallet_write_access()
-        for record in self:
-            currency = record.alt_currency_id
-            holder = record.partner_id.display_name
-            values = currency._cyclos_user_values(record)
-            user_values, address_values = split_cyclos_values(values)
-            res = currency._cyclos_rest_call(
-                "GET", f"/users/{record.cyclos_id}/data-for-edit"
-            )
-            edit_data = json.loads(res.text)
-            address_request = record._cyclos_address_request(address_values)
-            address_configuration = address_request and address_request[3]
-            ## Everything is checked before anything is sent.
-            currency._cyclos_check_editable(
-                values, edit_data["profileFieldActions"], holder, address_configuration
-            )
-            required = currency._cyclos_required_fields(edit_data, address_configuration)
-            currency._cyclos_check_required(
-                values,
-                required,
-                holder,
-                record.cyclos_group_id,
-                ## A new address has no value yet for the fields not mapped.
-                complete={name for name in required if name.startswith(ADDRESS_PREFIX)}
-                if address_request and address_request[0] == "POST"
-                else (),
-            )
-            if user_values:
-                currency._cyclos_rest_call(
-                    "PUT",
-                    f"/users/{record.cyclos_id}",
-                    data=currency._cyclos_user_payload(values, edit_data["user"]),
-                )
-            if address_request:
-                method, entrypoint, address, _configuration = address_request
-                currency._cyclos_rest_call(method, entrypoint, data=address)
-            record.write(
-                {
-                    "cyclos_user_values_sent": dump_cyclos_values(values),
-                    "cyclos_user_values_refused": False,
-                    "cyclos_user_sync_error": False,
-                }
-            )
+    def _cyclos_prepare_user_fields(self, values):
+        """Read the remote state and prepare the differences and HTTP requests."""
+        self.ensure_one()
+        currency = self.alt_currency_id
+        holder = self.partner_id.display_name
+        user_values, address_values = split_cyclos_values(values)
+        user_path = f"/users/{self.cyclos_id}"
+        edit_data, listing, default = self._cyclos_read_user_state(bool(address_values))
+        user = edit_data["user"]
+        kinds = self._cyclos_custom_kinds(edit_data)
+        address = self._cyclos_address_request(address_values, listing, default)
+        configuration = address and address[3]
+        lines, requests_to_send, stripped = [], [], {}
 
-    def _cyclos_address_request(self, address_values):
+        def diff(name, before, after):
+            line = self._cyclos_field_change(
+                name, after, before,
+                equal=self._cyclos_canonical_equal(kinds.get(name), after, before),
+            )
+            if line:
+                line["odoo_value"] = values.get(name, "")
+                lines.append(line)
+                return line["action"]
+
+        for name, value in user_values.items():
+            diff(name, self._cyclos_remote_field(name, user), value)
+        changed = {line["name"]: line["odoo_value"] for line in lines if line["action"] != "keep"}
+        if changed:
+            requests_to_send.append(
+                dict(
+                    method="PUT", entrypoint=user_path,
+                    data=currency._cyclos_user_payload(changed, user),
+                )
+            )
+        if address:
+            method, path, payload, _configuration, previous = address
+            count = len(lines)
+            desired_location = payload.get("location") or {}
+            old_location = previous.get("location") or {}
+            same_location = all(
+                old_location.get(key) == desired_location.get(key)
+                for key in ("latitude", "longitude")
+            )
+            for name in address_values:
+                old, new = previous, payload
+                key = name
+                if name in ADDRESS_LOCATION_FIELDS:
+                    if same_location:
+                        continue
+                    old, new = old_location, desired_location
+                    key = name.split(".", 1)[1]
+                    if old.get(key) == new.get(key):
+                        continue
+                action = diff(ADDRESS_PREFIX + name, old.get(key), new.get(key))
+                if action == "keep" and key != name:
+                    payload["location"] = previous["location"]
+                if method == "PUT" and key == name and action in (None, "keep"):
+                    ## Preserve the exact representation of untouched fields.
+                    if key in old:
+                        payload[key] = old[key]
+                    else:
+                        payload.pop(key, None)
+            if any(line["action"] != "keep" for line in lines[count:]):
+                if method == "PUT":
+                    if same_location and "location" in previous:
+                        payload["location"] = previous["location"]
+                    stripped = self._cyclos_account_for_address_stripping(
+                        previous, configuration, payload, lines
+                    )
+                requests_to_send.append(
+                    dict(method=method, entrypoint=path, data=payload)
+                )
+        kept = {line["name"] for line in lines if line["action"] == "keep"}
+        checked = {
+            name: value for name, value in values.items()
+            if name not in kept and name not in stripped
+        }
+        currency._cyclos_check_editable(
+            checked, edit_data["profileFieldActions"], holder, configuration
+        )
+        required = currency._cyclos_required_fields(edit_data, configuration)
+        currency._cyclos_check_required(
+            checked, required, holder, self.cyclos_group_id,
+            complete={name for name in required if name.startswith(ADDRESS_PREFIX)}
+            if address and address[0] == "POST" else (),
+        )
+        enabled_fields = sorted(configuration["enabledFields"]) if configuration else False
+        return lines, requests_to_send, enabled_fields
+
+    @staticmethod
+    def _cyclos_custom_kinds(data):
+        """Read the type declared in Cyclos's custom field descriptors."""
+        return {field["internalName"]: field.get("type")
+                for field in data.get("customFields", ())}
+
+    @staticmethod
+    def _cyclos_canonical_equal(kind, left, right):
+        """Compare known Cyclos scalar types without changing payload spelling."""
+        if left is None or right is None or left == "" or right == "":
+            return False
+        left, right = to_cyclos_text(left), to_cyclos_text(right)
+        try:
+            if kind in ("integer", "decimal"):
+                return Decimal(left) == Decimal(right)
+            if kind == "boolean":
+                return left.lower() == right.lower() and left.lower() in ("true", "false")
+            if kind == "date":
+                dates = [datetime.fromisoformat(value.replace("Z", "+00:00"))
+                         for value in (left, right)]
+                return all(not any((d.hour, d.minute, d.second, d.microsecond))
+                           for d in dates) and dates[0].date() == dates[1].date()
+        except (ValueError, InvalidOperation):
+            return False
+        return False
+
+    def _cyclos_field_change(self, name, odoo, cyclos, equal=False):
+        """Describe a difference from the destination's point of view."""
+        odoo, cyclos = to_cyclos_text(odoo), to_cyclos_text(cyclos)
+        if equal or odoo == cyclos:
+            return None
+        before, after = cyclos, odoo
+        action = "fill" if not before else "replace" if after else "empty"
+        if action == "empty" and self.alt_currency_id.cyclos_user_sync_never_empty:
+            action = "keep"
+        return dict(name=name, cyclos_value=cyclos, odoo_value=odoo, action=action)
+
+    @staticmethod
+    def _cyclos_remote_field(name, user):
+        """Look up basic and custom user fields in the read data."""
+        if name in CYCLOS_BASIC_USER_FIELDS:
+            return user.get(name)
+        return (user.get("customValues") or {}).get(name)
+
+    def _cyclos_account_for_address_stripping(self, previous, configuration, payload, lines):
+        """Show or refuse the fields Cyclos itself would clear on address PUT."""
+        disabled = set(ADDRESS_CONFIGURABLE_FIELDS) - set(configuration["enabledFields"])
+        stripped = {
+            ADDRESS_PREFIX + name: to_cyclos_text(previous[name])
+            for name in sorted(disabled)
+            if to_cyclos_text(previous.get(name))
+        }
+        if stripped and self.alt_currency_id.cyclos_user_sync_never_empty:
+            raise UserError(_(
+                "Saving this address would empty %(fields)s. Enable these fields "
+                "in Cyclos's address configuration or turn off Never empty fields "
+                "in Cyclos."
+            ) % {"fields": ", ".join(stripped)})
+        lines[:] = [line for line in lines if line["name"] not in stripped]
+        for field, value in stripped.items():
+            lines.append(dict(name=field, cyclos_value=value, odoo_value="", action="empty"))
+            payload.pop(field[len(ADDRESS_PREFIX):], None)
+        return stripped
+
+    def _cyclos_address_listing(self):
+        """Read the current addresses and creation permissions for this user."""
+        self.ensure_one()
+        return json.loads(self.alt_currency_id._cyclos_rest_call(
+            "GET", f"/{self.cyclos_id}/addresses/list-data",
+            timeout=CYCLOS_USER_SYNC_TIMEOUT,
+        ).text)
+
+    def _cyclos_read_user_state(self, include_address):
+        """Read the edited user and optionally its current default address."""
+        self.ensure_one()
+        currency = self.alt_currency_id
+        user = json.loads(currency._cyclos_rest_call(
+            "GET", f"/users/{self.cyclos_id}/data-for-edit", timeout=CYCLOS_USER_SYNC_TIMEOUT
+        ).text)
+        if not include_address:
+            return user, None, None
+        listing = self._cyclos_address_listing()
+        addresses = listing.get("addresses") or []
+        defaults = [address for address in addresses if address.get("defaultAddress")]
+        if addresses and len(defaults) != 1:
+            raise UserError(_(
+                "Cyclos gives the user of %(holder)s %(count)s default "
+                "addresses: Odoo cannot tell which address to update."
+            ) % {"holder": self.partner_id.display_name, "count": len(defaults)})
+        if not defaults:
+            return user, listing, None
+        path = f"/addresses/{defaults[0]['id']}"
+        data = json.loads(currency._cyclos_rest_call(
+            "GET", path + "/data-for-edit", timeout=CYCLOS_USER_SYNC_TIMEOUT
+        ).text)
+        return user, listing, (path, data)
+
+    def _cyclos_address_request(self, address_values, listing, default):
         """Return how to send the address fields ``address_values`` of the
         Cyclos user of the wallet: ``(method, entrypoint, address,
-        configuration)``, where ``configuration`` is the address
+        configuration, previous_address)``, where ``configuration`` is the address
         configuration of Cyclos for this user (``enabledFields``...).
 
         Odoo updates the default address of the user, keeping its fields
@@ -643,37 +786,18 @@ class ResPartnerBackend(models.Model):
             return None
         currency = self.alt_currency_id
         holder = self.partner_id.display_name
-        listing = json.loads(
-            currency._cyclos_rest_call(
-                "GET", f"/{self.cyclos_id}/addresses/list-data"
-            ).text
-        )
-        addresses = listing.get("addresses") or []
-        defaults = [address for address in addresses if address.get("defaultAddress")]
-        if addresses and len(defaults) != 1:
-            raise UserError(
-                _(
-                    "Cyclos gives the user of %(holder)s %(count)s default "
-                    "addresses: Odoo cannot tell which address to update."
-                )
-                % {"holder": holder, "count": len(defaults)}
-            )
-        if defaults:
-            address_id = defaults[0]["id"]
-            data = json.loads(
-                currency._cyclos_rest_call(
-                    "GET", f"/addresses/{address_id}/data-for-edit"
-                ).text
-            )
+        if default:
+            path, data = default
             if not data.get("canEdit"):
                 raise UserError(
                     _("Cyclos does not let Odoo change the address of %s.") % holder
                 )
             return (
                 "PUT",
-                f"/addresses/{address_id}",
+                path,
                 currency._cyclos_address_payload(address_values, data["address"], holder),
                 data,
+                data["address"],
             )
         if not has_address(address_values):
             return None
@@ -683,7 +807,8 @@ class ResPartnerBackend(models.Model):
             )
         data = json.loads(
             currency._cyclos_rest_call(
-                "GET", f"/{self.cyclos_id}/addresses/data-for-new"
+                "GET", f"/{self.cyclos_id}/addresses/data-for-new",
+                timeout=CYCLOS_USER_SYNC_TIMEOUT,
             ).text
         )
         return (
@@ -693,42 +818,12 @@ class ResPartnerBackend(models.Model):
                 address_values, {**(data.get("address") or {}), **NEW_CYCLOS_ADDRESS}, holder
             ),
             data,
+            {},
         )
 
-    def _cyclos_sync_user_fields_recording_errors(self):
-        """Send the Cyclos user fields, recording a failure on the wallet.
-
-        Return ``None`` when Cyclos accepted them; otherwise
-        ``CYCLOS_USER_SYNC_REFUSED`` when Odoo or Cyclos refused these values
-        (they are not sent again until they change), or
-        ``CYCLOS_USER_SYNC_FAILED`` when sending failed otherwise, Cyclos
-        being unreachable for instance (they stay to send).
-        """
-        self.ensure_one()
-        ## The group read is kept even when Cyclos refuses the values.
-        try:
-            with self.env.cr.savepoint():
-                self._cyclos_read_group()
-        except Exception as e:
-            return self._cyclos_record_sync_error(
-                e, CYCLOS_USER_SYNC_FAILED, self.cyclos_user_values_refused
-            )
-        values = self.cyclos_user_values
-        try:
-            with self.env.cr.savepoint():
-                self._cyclos_send_user_fields()
-        except (UserError, ValueError) as e:
-            return self._cyclos_record_sync_error(e, CYCLOS_USER_SYNC_REFUSED, values)
-        except Exception as e:
-            return self._cyclos_record_sync_error(
-                e, CYCLOS_USER_SYNC_FAILED, self.cyclos_user_values_refused
-            )
-        return None
-
-    def _cyclos_record_sync_error(self, error, outcome, refused):
+    def _cyclos_record_sync_error(self, error, refused):
         """Record on the wallet that sending its Cyclos user fields failed
-        with ``error``, ``refused`` being the values refused; return
-        ``outcome``."""
+        with ``error``, ``refused`` being the values refused."""
         _logger.warning("Cyclos user fields of %s not sent: %s", self, error)
         if str(error) != self.cyclos_user_sync_error:
             self.message_post(
@@ -743,26 +838,11 @@ class ResPartnerBackend(models.Model):
         vals = {name: value for name, value in vals.items() if self[name] != value}
         if vals:
             self.write(vals)
-        return outcome
 
     @api.model
     def _cron_cyclos_sync_user_fields(self):
-        """Send the Cyclos user fields that changed, committing after each
-        wallet; run again at once while wallets remain, unless sending
-        failed for a reason other than a refusal."""
-        wallets = self.search(
-            [("cyclos_user_sync_needed", "=", True)],
-            order="id",
-            limit=CYCLOS_USER_SYNC_BATCH + 1,
-        )
-        failed = False
-        for wallet in wallets[:CYCLOS_USER_SYNC_BATCH]:
-            outcome = wallet._cyclos_sync_user_fields_recording_errors()
-            failed = failed or outcome == CYCLOS_USER_SYNC_FAILED
-            if not getattr(threading.current_thread(), "testing", False):
-                self.env.cr.commit()
-        if len(wallets) > CYCLOS_USER_SYNC_BATCH and not failed:
-            self.env.ref(CYCLOS_USER_SYNC_CRON)._trigger()
+        """Process the next batch from the synchronization plan queue."""
+        self.env["cyclos.user.sync"]._process_queue(CYCLOS_USER_SYNC_BATCH)
 
     def _force_cyclos_password(self, password) -> None:
         for record in self:

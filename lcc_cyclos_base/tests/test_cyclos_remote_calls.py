@@ -212,6 +212,8 @@ class TestCyclosRemoteCalls(TransactionComponentCase):
                 self.assertFalse(cyclos.called)
                 self.assertEqual(self.env["mail.mail"].search_count([]), mails)
 
+    ## What still calls Cyclos
+
     def test_portal_cannot_read_other_wallet_sync_values(self):
         portal = self._user("caller", "base.group_portal")
         _holder, wallet = self._member("holder", "777")
@@ -230,7 +232,154 @@ class TestCyclosRemoteCalls(TransactionComponentCase):
                 wallet.with_user(portal).read([field])
         self.assertFalse(set(fields) & wallet.with_user(portal).read()[0].keys())
 
-    ## What still calls Cyclos
+    def test_plan_actions_need_currency_write_access(self):
+        self._member("first", "777")
+        self._member("second", "778")
+        admin = self._user("admin", "base.group_system")
+        self.env["ir.rule"].create({
+            "name": "Disallow writing the test currency",
+            "model_id": self.env["ir.model"]._get_id("res.alt.currency"),
+            "domain_force": str([("id", "!=", self.currency.id)]),
+            "perm_read": False, "perm_write": True, "perm_create": False, "perm_unlink": False,
+        })
+        self.currency.cyclos_sync_all_user_fields()
+        plan = self.env["cyclos.user.sync"].search([("currency_id", "=", self.currency.id)])
+        plan.with_user(admin).check_access_rights("write")
+        for button in ("action_apply", "action_rebuild"):
+            with self.subTest(button=button), patch(REQUESTS) as cyclos:
+                with self.assertRaises(AccessError):
+                    self._remote_call(admin, plan, button)
+                cyclos.assert_not_called()
+
+    def test_wallet_preview_ignores_rpc_defaults_for_stored_requests(self):
+        manager = self._user(
+            "manager", "base.group_user",
+            "lcc_lokavaluto_app_connection.group_wallet_accounts_manager",
+        )
+        _member, wallet = self._member("member", "777")
+        self.currency.write({"cyclos_user_field_ids": [Command.clear(),
+                                                       Command.create({"name": "name", "value": '"Mapped"'})]})
+        fake = FakeCyclosUsers(edit_data={"777": {"name": "Old", "version": 2}})
+        context = {"default_state": "queued", "default_requests": [{"method": "DELETE", "entrypoint": "/users/777"}]}
+        with patch(REQUESTS, side_effect=fake):
+            api.call_kw(wallet.with_user(manager).browse(), "cyclos_sync_user_fields", [wallet.ids], {"context": context})
+        entry = self.env["cyclos.user.sync.entry"].search([("wallet_id", "=", wallet.id)]).ensure_one()
+        self.assertEqual(entry.state, "ready")
+        self.assertEqual([request["method"] for request in entry.requests], ["PUT"])
+        self.assertEqual({method for method, _url, _kwargs in fake.calls}, {"get"})
+
+    def test_manager_can_rebuild_and_apply_one_wallet_plan(self):
+        manager, wallet, cyclos = self._plan_manager_and_wallet()
+        with patch(REQUESTS, side_effect=cyclos):
+            self._remote_call(manager, wallet, "cyclos_sync_user_fields")
+            plan = self.env["cyclos.user.sync"].search([("currency_id", "=", self.currency.id)])
+            self._remote_call(manager, plan, "action_rebuild")
+            self._remote_call(manager, plan, "action_apply")
+        self.assertEqual(plan.entry_ids.state, "applied")
+        self.assertEqual(len(cyclos.sent("put", "/users/777")), 1)
+
+    def test_rpc_defaults_do_not_seed_pending_bulk_entries(self):
+        self._member("first", "777")
+        self._member("second", "778")
+        context = {
+            "default_state": "queued",
+            "default_requests": [{"method": "DELETE", "entrypoint": "/users/777"}],
+        }
+        with patch(REQUESTS) as http:
+            api.call_kw(
+                self.currency.browse(), "cyclos_sync_all_user_fields",
+                [self.currency.ids], {"context": context},
+            )
+        http.assert_not_called()
+        plan = self.env["cyclos.user.sync"].search([("currency_id", "=", self.currency.id)])
+        self.assertEqual(plan.entry_ids.mapped("state"), ["pending", "pending"])
+        self.assertFalse(any(plan.entry_ids.mapped("requests")))
+
+    def test_hidden_entry_does_not_turn_bulk_plan_into_single_wallet_plan(self):
+        _manager, wallet, _fake = self._plan_manager_and_wallet()
+        admin = self._user("hidden-entry-admin", "base.group_user", "base.group_system")
+        self._member("second", "778")
+        self.currency.cyclos_sync_all_user_fields()
+        plan = self.env["cyclos.user.sync"].search([("currency_id", "=", self.currency.id)])
+        self.env["ir.rule"].create({
+            "name": "Only see the first entry",
+            "model_id": self.env["ir.model"]._get_id("cyclos.user.sync.entry"),
+            "domain_force": str([("wallet_id", "=", wallet.id)]),
+        })
+        visible = self.env["cyclos.user.sync.entry"].with_user(admin).search([
+            ("plan_id", "=", plan.id),
+        ])
+        self.assertEqual(visible.wallet_id, wallet)
+        with patch(REQUESTS) as http, self.assertRaises(AccessError):
+            self._remote_call(admin, plan, "action_delete")
+        http.assert_not_called()
+
+    def test_manager_cannot_read_another_managers_plan_data(self):
+        owner, wallet, cyclos = self._plan_manager_and_wallet()
+        other = self._user("other-plan-manager", "base.group_user",
+                           "lcc_lokavaluto_app_connection.group_wallet_accounts_manager")
+        with patch(REQUESTS, side_effect=cyclos):
+            self._remote_call(owner, wallet, "cyclos_sync_user_fields")
+        plan = self.env["cyclos.user.sync"].search([("create_uid", "=", owner.id)])
+        for record in (plan, plan.entry_ids, plan.entry_ids.line_ids):
+            self.assertTrue(record.with_user(owner).read(["id"]))
+            with self.assertRaises(AccessError):
+                record.with_user(other).read(["id"])
+
+    def test_hidden_empty_line_still_protects_remote_value(self):
+        _manager, wallet, _fake = self._plan_manager_and_wallet()
+        admin = self._user("hidden-line-admin", "base.group_user", "base.group_system",
+                           "lcc_lokavaluto_app_connection.group_wallet_accounts_manager")
+        self.currency.cyclos_user_field_ids = [
+            Command.clear(), Command.create({"name": "email", "value": '""'}),
+        ]
+        self.currency.cyclos_user_sync_never_empty = False
+        fake = FakeCyclosUsers(edit_data={"777": {"email": "old@example.test", "version": 2}})
+        with patch(REQUESTS, side_effect=fake):
+            self._remote_call(admin, wallet, "cyclos_sync_user_fields")
+        plan = self.env["cyclos.user.sync"].search([("create_uid", "=", admin.id)])
+        self.assertEqual(plan.entry_ids.line_ids.action, "empty")
+        self.env["ir.rule"].create({
+            "name": "Hide empty lines",
+            "model_id": self.env["ir.model"]._get_id("cyclos.user.sync.line"),
+            "domain_force": "[('action', '!=', 'empty')]",
+        })
+        self.currency.with_user(admin).cyclos_user_sync_never_empty = True
+        self.assertFalse(self.env["cyclos.user.sync.line"].with_user(admin).search([
+            ("entry_id", "=", plan.entry_ids.id),
+        ]))
+        with patch(REQUESTS) as http:
+            self._remote_call(admin, plan, "action_apply")
+        http.assert_not_called()
+        self.assertEqual(plan.entry_ids.state, "stale")
+
+    def test_plan_actions_refuse_unauthorized_wallet_and_currency_writes(self):
+        manager, wallet, cyclos = self._plan_manager_and_wallet()
+        clerk = self._user("clerk", "base.group_user")
+        self._member("second", "778")
+        with patch(REQUESTS, side_effect=cyclos):
+            self._remote_call(manager, wallet, "cyclos_sync_user_fields")
+            single = self.env["cyclos.user.sync"].search([("currency_id", "=", self.currency.id)])
+            self.currency.cyclos_sync_all_user_fields()
+        bulk = self.env["cyclos.user.sync"].search([("currency_id", "=", self.currency.id)]) - single
+        for user, plan in ((clerk, single), (clerk, bulk), (manager, bulk)):
+            for action in ("action_rebuild", "action_apply", "action_delete"):
+                with self.subTest(user=user.login, count=plan.total_count, action=action):
+                    with patch(REQUESTS) as request, self.assertRaises(AccessError):
+                        self._remote_call(user, plan, action)
+                    request.assert_not_called()
+
+    def _plan_manager_and_wallet(self):
+        """Return a wallet manager and an existing wallet with a mapped name."""
+        manager = self._user(
+            "sync-manager", "base.group_user",
+            "lcc_lokavaluto_app_connection.group_wallet_accounts_manager",
+        )
+        _holder, wallet = self._member("holder", "777")
+        self.currency.cyclos_user_field_ids = [
+            Command.clear(), Command.create({"name": "name", "value": '"Mapped"'}),
+        ]
+        return manager, wallet, FakeCyclosUsers(edit_data={"777": {"name": "Old", "version": 2}})
 
     def test_wallet_manager_uses_wallet_form_buttons(self):
         manager = self._user(

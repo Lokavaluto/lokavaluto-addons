@@ -9,7 +9,9 @@ from requests.auth import HTTPBasicAuth
 from werkzeug.exceptions import NotFound
 
 from odoo import _, api, fields, models
-from odoo.exceptions import UserError
+from odoo.exceptions import UserError, ValidationError
+from odoo.osv import expression
+from odoo.tools.safe_eval import safe_eval
 
 from .cyclos_user_field import (
     ADDRESS_CONFIGURABLE_FIELDS,
@@ -152,6 +154,26 @@ class AlternativeCurrency(models.Model):
         ## Readable by the users who can read the fields: the currency
         ## stays readable by all.
         groups="base.group_user",
+    )
+    cyclos_user_sync_domain = fields.Char(
+        string="Synchronization scope",
+        default="[]",
+        required=True,
+        help="Only existing Cyclos wallets matching this domain may be synchronized. "
+        "Changing the domain can make a built entry stale before it is sent.",
+    )
+    cyclos_user_sync_auto = fields.Boolean(
+        string="Automatic synchronization",
+        default=False,
+        help="Automatically synchronize pending wallets in scope. Turning this off "
+        "pauses automatic work without clearing pending changes or preventing manual plans.",
+    )
+    cyclos_user_sync_never_empty = fields.Boolean(
+        string="Never empty fields in Cyclos",
+        default=True,
+        help="Keep existing Cyclos values when Odoo's value is empty. Turning this "
+        "off allows new builds to plan erasures; turning it on makes plans that "
+        "would erase values stale before sending.",
     )
     cyclos_user_paths = fields.Text(
         string="Watched fields",
@@ -306,10 +328,12 @@ class AlternativeCurrency(models.Model):
         api_login=False,
         api_password=False,
         headers=None,
+        timeout=None,
+        body=None,
     ):
         """Call the Cyclos REST API, as Odoo's account unless ``api_login``
         and ``api_password`` are given; ``headers`` override the default
-        HTTP headers."""
+        HTTP headers. ``body`` is already serialized and sent verbatim."""
         if data is None:
             data = {}
         self.ensure_one()
@@ -330,22 +354,22 @@ class AlternativeCurrency(models.Model):
             api_url,
             auth=HTTPBasicAuth(api_login, api_password),
             verify=False,
-            data=json.dumps(data),
+            data=json.dumps(data) if body is None else body,
             headers=headers,
+            **({"timeout": timeout} if timeout is not None else {}),
         )
         try:
             res.raise_for_status()
         except requests.exceptions.HTTPError as e:
             if e.response.status_code == 404:
                 msg = f"404 when trying to reach cyclos on {api_url}"
-                raise Exception(msg)
+                raise Exception(msg) from e
             try:
-                e.response.json()
                 _logger.debug(e.response.json())
-            except ValueError as e:
+            except ValueError:
                 _logger.debug(e.response.text)
                 msg = f"Non-json output from cyclos on {api_url}"
-                raise Exception(msg)
+                raise Exception(msg) from e
 
             if e.response.status_code == 422:
                 msg = self.build_cyclos_error_message(e)
@@ -614,12 +638,47 @@ class AlternativeCurrency(models.Model):
             }
         )
 
-    def cyclos_sync_all_user_fields(self):
-        """Send the computed fields of every Cyclos user of the currency.
+    def _cyclos_sync_scope(self):
+        """Return the domain for existing Cyclos wallets eligible for a plan."""
+        self.ensure_one()
+        scope = safe_eval(self.cyclos_user_sync_domain)
+        if not isinstance(scope, list):
+            raise ValueError(_("a domain is a list, not %r") % (scope,))
+        return expression.AND(
+            [
+                [
+                    ("alt_currency_id", "=", self.id),
+                    ("type", "=", "cyclos"),
+                    ("cyclos_id", "!=", False),
+                ],
+                scope,
+            ]
+        )
 
-        A wallet whose update fails gets the error in its history; the
-        others are still updated.
-        """
+    @api.constrains("cyclos_user_sync_domain")
+    def _check_cyclos_sync_scope(self):
+        """Reject domains that cannot be searched on wallets."""
+        for currency in self:
+            try:
+                self.env["res.partner.backend"].search(currency._cyclos_sync_scope(), limit=1)
+            except (TypeError, ValueError, SyntaxError) as error:
+                raise ValidationError(_("Invalid wallet synchronization domain: %s") % error) from error
+
+    def write(self, vals):
+        """Wake synchronization when an enabled currency's scope may expand."""
+        result = super().write(vals)
+        if {"cyclos_user_sync_auto", "cyclos_user_sync_domain"} & vals.keys() and any(
+            self.mapped("cyclos_user_sync_auto")
+        ):
+            cron = self.env.ref(
+                "lcc_cyclos_base.ir_cron_cyclos_sync_user_fields", raise_if_not_found=False
+            )
+            if cron:
+                cron._trigger()
+        return result
+
+    def cyclos_sync_all_user_fields(self):
+        """Create a synchronization plan for the currency's existing users."""
         self.ensure_one()
         ## A currency form button calling Cyclos as its administrator for
         ## every wallet: only the users who may change the currency.
@@ -632,21 +691,7 @@ class AlternativeCurrency(models.Model):
                 ("cyclos_id", "!=", False),
             ]
         )
-        failed = self.env["res.partner.backend"]
-        for wallet in wallets:
-            if wallet._cyclos_sync_user_fields_recording_errors():
-                failed |= wallet
-        return {
-            "type": "ir.actions.client",
-            "tag": "display_notification",
-            "params": {
-                "title": _("Cyclos user fields"),
-                "message": _("%(done)s users updated, %(failed)s failed.")
-                % {"done": len(wallets - failed), "failed": len(failed)},
-                "type": "warning" if failed else "success",
-                "sticky": bool(failed),
-            },
-        }
+        return self.env["cyclos.user.sync"]._preview(self, wallets)
 
     def build_cyclos_error_message(self, e):
         json_error = e.response.json()

@@ -162,13 +162,15 @@ class TestCyclosUserFieldsDefaults(CyclosUserFieldsCase):
 
     def test_sync_refuses_to_empty_a_required_field(self):
         currency = self._currency({"email": "partner_id.email"})
+        currency.cyclos_user_sync_never_empty = False
         wallet = self._wallet(currency, cyclos_id="77", email=False)
         cyclos = FakeCyclosUsers(
             edit_data={"77": CYCLOS_USER}, requirements={"emailRequired": True}
         )
         with patch(REQUEST_PATH, side_effect=cyclos):
-            with self.assertRaisesRegex(UserError, "email"):
-                wallet.cyclos_sync_user_fields()
+            entry = self._preview_wallet(wallet)
+        self.assertEqual(entry.state, "refused")
+        self.assertIn("email", entry.error)
         self.assertFalse(cyclos.sent("put", "/users/77"))
 
     def test_sync_keeps_required_fields_not_mapped(self):
@@ -178,7 +180,7 @@ class TestCyclosUserFieldsDefaults(CyclosUserFieldsCase):
             edit_data={"77": CYCLOS_USER}, requirements={"emailRequired": True}
         )
         with patch(REQUEST_PATH, side_effect=cyclos):
-            wallet.cyclos_sync_user_fields()
+            self._preview_wallet(wallet).plan_id.action_apply()
         self.assertEqual(cyclos.sent("put", "/users/77")[0]["email"], "e")
 
     def test_sync_refuses_to_create_an_incomplete_address(self):
@@ -186,8 +188,9 @@ class TestCyclosUserFieldsDefaults(CyclosUserFieldsCase):
         wallet = self._wallet(currency, cyclos_id="77")
         cyclos = FakeCyclosUsers(edit_data={"77": CYCLOS_USER})
         with patch(REQUEST_PATH, side_effect=cyclos):
-            with self.assertRaisesRegex(UserError, r"address\.addressLine1, address\.zip"):
-                wallet.cyclos_sync_user_fields()
+            entry = self._preview_wallet(wallet)
+        self.assertEqual(entry.state, "refused")
+        self.assertRegex(entry.error, r"address\.addressLine1, address\.zip")
         self.assertFalse(cyclos.sent("post", "/77/addresses"))
 
     ## Module update

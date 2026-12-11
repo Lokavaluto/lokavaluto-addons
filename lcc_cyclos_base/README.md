@@ -100,9 +100,9 @@ Cyclos`` then completes these groups with their Cyclos id and label.
 The ``Cyclos user fields`` tab of the currency lists fields of the Cyclos
 users that Odoo computes from their wallet (``res.partner.backend``):
 each line gives a Cyclos field and a value. Odoo sends them when it
-creates the Cyclos user, then each time they change, and when the
-``Synchronize to Cyclos`` button of a wallet, or ``Synchronize all Cyclos
-users`` of the currency, is used. They are the only source of the fields
+creates the Cyclos user. For existing users, every update goes through
+a stored synchronization plan. The mapping lines are the only source of
+the fields
 of Cyclos users: Odoo sends no name, e-mail, login or address that no
 line gives.
 
@@ -156,8 +156,66 @@ Cyclos value.
   empties the Cyclos field), booleans give ``true`` / ``false``, dates
   their ISO form. A Cyclos field that is not listed is left as it is.
 
-When updating a user, Odoo reads its current fields from Cyclos and
-sends them back with the computed ones. Cyclos silently ignores a field
+**Preview synchronization to Cyclos** on a wallet and **Preview
+synchronization of all Cyclos users** on a currency create a manual plan
+and report how many eligible wallets it covers out of the existing Cyclos
+wallets. Neither button sends changes. Odoo
+builds a single-wallet plan immediately; the existing scheduled action
+builds larger plans in batches. The plan records built, applied and total
+entry counts. Plan records and the apply and rebuild methods are available
+in Odoo's model API; this version has no plan screens or Apply button.
+
+Building uses GET requests only. Each entry stores the wallet's computed
+values, the exact ordered write requests, and one line per changed mapped
+field, with the old Cyclos value, the Odoo value, and the action (fill,
+replace or empty). Unchanged values need no write. Applying a built entry
+sends its stored requests unchanged. Single-wallet apply is immediate;
+multi-wallet apply is queued in batches. Applied entries retain the old
+values for undo.
+
+Three settings in the currency's **Cyclos user fields** tab govern plans:
+
+- **Synchronization scope** is a wallet domain. The default `[]` allows
+  every existing Cyclos wallet of this currency. Preview on an excluded
+  wallet is refused. If the wallet no longer matches at apply time, its
+  entry becomes stale without sending anything.
+- **Automatic synchronization** is off by default, including on upgrade.
+  Odoo still marks changes to send, but only creates automatic entries when
+  the switch is on and the wallet matches the scope. Manual plans do not
+  require the switch.
+- **Never empty fields in Cyclos** is on by default. When Odoo's value is
+  empty and Cyclos already has a value, the plan records a `keep` line and
+  preserves Cyclos's value, including required fields and address coordinates.
+  A plan with only kept differences sends nothing but still marks the wallet's
+  computed values as sent. Turn this setting off to permit emptying optional
+  fields; attempting to empty required fields is still refused.
+
+An entry starts pending, becomes ready when built, and can be queued for
+application. Odoo stores each HTTP body as text and replays that exact text.
+A change to the connection URL, login or login type makes the entry stale.
+A change to the
+wallet's computed values makes the entry stale before any write. Cyclos
+also refuses outdated user or address versions (`409 staleEntity`),
+which marks the entry stale if no write was accepted. An address creation
+has no version, so Odoo checks that the user still has no address before
+sending and rechecks just before the POST if a user PUT came first. Cyclos
+does not make the GET and POST atomic.
+
+Each entry records the number of requests Cyclos accepted. A later refusal
+leaves it partially applied; a write with no HTTP answer leaves the outcome
+uncertain. Cron commits a sending marker before the first write and saves an
+accepted prefix before sending the next request. If a later run finds the
+marker, it marks the entry uncertain rather than replaying it. Inline apply
+cannot commit the caller's transaction: if the worker dies after Cyclos
+accepts a write, the entry stays ready, and a new apply ends stale when its
+version or address precondition is checked.
+
+Applied entries with writes and partial or uncertain attempts retain their
+requests, snapshots and lines. Rebuilding reads again in a new entry for that
+wallet; other attempts can be rebuilt in place. A plan with a retained attempt
+cannot be deleted. Rebuild itself sends no changes.
+
+Cyclos silently ignores a field
 its permissions do not let Odoo's account set, so Odoo refuses to send
 such a mapping, naming the fields (``profileFieldActions`` of
 ``data-for-new`` when creating, of ``data-for-edit`` when updating): a
@@ -186,20 +244,29 @@ user: ``address.name`` (its label), ``address.addressLine1``,
   address.
 - The position needs both coordinates, or neither: when both are empty,
   Odoo removes the position and Cyclos locates the address itself.
-- Cyclos empties the fields of an address that its address
-  configuration does not use (``enabledFields`` of ``GET
-  /api/addresses/{id}/data-for-edit``), so Odoo refuses to send them,
-  naming them.
-- Odoo checks everything before sending anything. When the address
-  fails after Cyclos accepted the fields of the user, Odoo records
-  nothing as sent: the next sending sends both again.
+- Cyclos empties fields that its address configuration does not use whenever
+  it saves the address, even for unmapped fields. When an address PUT would
+  erase an existing value this way, the builder refuses the entry if
+  **Never empty fields in Cyclos** is on. Otherwise it shows each erasure
+  in the plan.
+- Odoo checks everything before sending anything, then sends the user
+  request before the address request. Cyclos applies them separately:
+  an address failure does not roll back an accepted user update. Odoo
+  does not mark the entry applied; a rebuild compares the remaining
+  differences against the current Cyclos values.
 
 Odoo keeps the computed fields on the wallet, and follows the fields
 the computation reads: ``Watched fields`` of the tab lists them, as paths
 from the wallet (``partner_id.city``). When one of them changes, in any
 way (form, import, computation), Odoo computes the fields of the wallets
-reading it again, and those whose result changed are sent to Cyclos by
-the scheduled action "Wallet: send the Cyclos user fields that changed".
+reading it again. The scheduled action "Wallet: send the Cyclos user
+fields that changed" builds and applies automatic plans in the same run
+for wallets marked to send. This is separate from previewing manually.
+The same action also handles queued manual work. Synchronization calls use
+a 30-second timeout. If Cyclos is unreachable for a currency, cron skips
+the remaining entries for that currency in this run and continues with the
+others. Fresh work is selected before automatic retries. Turning automatic
+sync off parks the remaining automatic entries without clearing their changes.
 Saving the change does not wait for Cyclos: Odoo wakes the action up
 when the change is saved (it needs cron workers, ``--max-cron-threads``
 above 0), and the action also runs every hour. So:
@@ -208,13 +275,14 @@ above 0), and the action also runs every hour. So:
   currency whose computed fields change, within minutes; so does a
   change of the group of a wallet, when Odoo reads it from Cyclos (a
   group changed in Cyclos alone sends nothing until Odoo sends the
-  fields of that user for another reason, or ``Synchronize to Cyclos``
+  fields of that user for another reason, or the wallet preview
   is used);
 - a mapping that fails for a wallet does not prevent saving what it
   reads: the error is shown on the wallet, which is not sent;
 - values that Cyclos (or the check of editable fields) refuses are
   recorded on the wallet, with its error in its history, and are not
-  sent again until they change or ``Synchronize to Cyclos`` is used;
+  sent automatically again until they change; a manual plan can be rebuilt
+  and applied explicitly;
   values not sent because Cyclos could not be reached are sent by a
   later run;
 - Odoo only follows the branch an expression took: in ``a if b else c``,
@@ -231,16 +299,23 @@ above 0), and the action also runs every hour. So:
 Updating the module to version 16.0.1.6.0 records the current computed
 fields of existing wallets as sent: the update itself sends nothing.
 
-Updating the module to version 16.0.1.8.0 adds the lines above to each
-Cyclos currency, but those of the Cyclos fields it already lists. The
-computed fields of existing wallets change, so Odoo then sends them:
-the name, e-mail and default address of every existing member are
-replaced by those of their contact in Odoo. To keep some of them, archive
-the scheduled action "Wallet: send the Cyclos user fields that changed"
-before updating, remove the lines Odoo must not send, then restore the
-action. On a Cyclos instance whose address configuration does not use
+The migration introduced in 16.0.1.8.0 adds the default lines above to each
+Cyclos currency, skipping fields it already maps. When upgrading to the
+current version, changed computed values may be marked to send, but no
+automatic plans are created until **Automatic synchronization** is turned on.
+Review or remove unwanted mapping lines and set the scope before enabling it.
+On a Cyclos instance whose address configuration does not use
 ``addressLine2``, Odoo refuses to send the members' fields until the
 ``address.addressLine2`` line is removed.
+
+Wallet managers can see only their own plans. Administrators can see all plans.
+
+The queue holds a separate database transaction open across its work commits
+to prevent overlapping runs. To resolve an uncertain automatic export,
+an administrator should rebuild the retained plan and apply the fresh export
+entry. Applying an older plan does not unblock automatic sending.
+An address update whose enabled fields have changed since preview is not sent;
+Odoo checks again before the address PUT if a user PUT came first.
 
 ### Creating Cyclos wallets from Odoo
 
@@ -398,5 +473,3 @@ This module is maintained by LOKAVALUTO.
 
 LOKAVALUTO, is a nonprofit organization whose
 mission is to support the collaborative development of Odoo features and ecosystem for local complementary currency organizations.
-
-

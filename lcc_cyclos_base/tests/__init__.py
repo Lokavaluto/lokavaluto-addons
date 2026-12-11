@@ -14,3 +14,4 @@ from . import test_cyclos_user_fields_sync
 from . import test_cyclos_group
 from . import test_cyclos_user_address
 from . import test_cyclos_user_fields_defaults
+from . import test_cyclos_sync_plan

@@ -60,6 +60,12 @@ class CyclosUserFieldsCase(TransactionCase):
             }
         )
 
+    def _preview_wallet(self, wallet):
+        wallet.cyclos_sync_user_fields()
+        return self.env["cyclos.user.sync.entry"].search(
+            [("wallet_id", "=", wallet.id)], order="id desc", limit=1
+        ).ensure_one()
+
 
 
 class TestCyclosUserFields(CyclosUserFieldsCase):
@@ -205,7 +211,7 @@ class TestCyclosUserFields(CyclosUserFieldsCase):
             edit_data={"77": user}, editable=("city", "pro"), groups={"77": PROFESSIONAL}
         )
         with patch(REQUEST_PATH, side_effect=cyclos):
-            wallet.cyclos_sync_user_fields()
+            self._preview_wallet(wallet).plan_id.action_apply()
         (sent,) = cyclos.sent("put", "/users/77")
         self.assertEqual(sent["customValues"], {"city": "Nantes", "pro": "yes"})
 
@@ -252,7 +258,7 @@ class TestCyclosUserFields(CyclosUserFieldsCase):
             }
         )
         with patch(REQUEST_PATH, side_effect=cyclos):
-            wallet.cyclos_sync_user_fields()
+            self._preview_wallet(wallet).plan_id.action_apply()
         (sent,) = cyclos.sent("put", "/users/77")
         self.assertEqual(
             sent,
@@ -271,8 +277,9 @@ class TestCyclosUserFields(CyclosUserFieldsCase):
         user = {"name": "n", "username": "u", "email": "e", "customValues": {}, "version": 1}
         cyclos = FakeCyclosUsers(edit_data={"77": user})
         with patch(REQUEST_PATH, side_effect=cyclos):
-            with self.assertRaisesRegex(UserError, "secret"):
-                wallet.cyclos_sync_user_fields()
+            entry = self._preview_wallet(wallet)
+        self.assertEqual(entry.state, "refused")
+        self.assertIn("secret", entry.error)
         self.assertFalse(cyclos.sent("put", "/users/77"))
 
     def test_creation_refuses_fields_cyclos_does_not_let_odoo_set(self):
@@ -292,8 +299,13 @@ class TestCyclosUserFields(CyclosUserFieldsCase):
         accepted = self._wallet(currency, cyclos_id="2")
         user = {"name": "n", "username": "u", "email": "e", "customValues": {}, "version": 1}
         cyclos = FakeCyclosUsers(edit_data={"1": user, "2": user}, refuse={"1"})
+        (refused | accepted).cyclos_user_values_sent = accepted.cyclos_user_values
         with patch(REQUEST_PATH, side_effect=cyclos):
             currency.cyclos_sync_all_user_fields()
+            plan = self.env["cyclos.user.sync"].search([("currency_id", "=", currency.id)]).ensure_one()
+            accepted._cron_cyclos_sync_user_fields()
+            plan.action_apply()
+            accepted._cron_cyclos_sync_user_fields()
         self.assertEqual(len(cyclos.sent("put", "/users/2")), 1)
         self.assertIn("refused", refused.message_ids[0].body)
         self.assertTrue(accepted.exists())

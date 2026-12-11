@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="cyclos_plan_owner_rule" model="ir.rule">
+        <field name="name">Wallet managers: own Cyclos plans</field>
+        <field name="model_id" ref="model_cyclos_user_sync" />
+        <field name="groups" eval="[(4, ref('lcc_lokavaluto_app_connection.group_wallet_accounts_manager'))]" />
+        <field name="domain_force">[('create_uid', '=', user.id)]</field>
+    </record>
+    <record id="cyclos_entry_owner_rule" model="ir.rule">
+        <field name="name">Wallet managers: own Cyclos plan entries</field>
+        <field name="model_id" ref="model_cyclos_user_sync_entry" />
+        <field name="groups" eval="[(4, ref('lcc_lokavaluto_app_connection.group_wallet_accounts_manager'))]" />
+        <field name="domain_force">[('plan_id.create_uid', '=', user.id)]</field>
+    </record>
+    <record id="cyclos_line_owner_rule" model="ir.rule">
+        <field name="name">Wallet managers: own Cyclos plan lines</field>
+        <field name="model_id" ref="model_cyclos_user_sync_line" />
+        <field name="groups" eval="[(4, ref('lcc_lokavaluto_app_connection.group_wallet_accounts_manager'))]" />
+        <field name="domain_force">[('entry_id.plan_id.create_uid', '=', user.id)]</field>
+    </record>
+    <record id="cyclos_plan_system_rule" model="ir.rule">
+        <field name="name">Administrators: all Cyclos plans</field>
+        <field name="model_id" ref="model_cyclos_user_sync" />
+        <field name="groups" eval="[(4, ref('base.group_system'))]" />
+        <field name="domain_force">[(1, '=', 1)]</field>
+    </record>
+    <record id="cyclos_entry_system_rule" model="ir.rule">
+        <field name="name">Administrators: all Cyclos plan entries</field>
+        <field name="model_id" ref="model_cyclos_user_sync_entry" />
+        <field name="groups" eval="[(4, ref('base.group_system'))]" />
+        <field name="domain_force">[(1, '=', 1)]</field>
+    </record>
+    <record id="cyclos_line_system_rule" model="ir.rule">
+        <field name="name">Administrators: all Cyclos plan lines</field>
+        <field name="model_id" ref="model_cyclos_user_sync_line" />
+        <field name="groups" eval="[(4, ref('base.group_system'))]" />
+        <field name="domain_force">[(1, '=', 1)]</field>
+    </record>
+</odoo>

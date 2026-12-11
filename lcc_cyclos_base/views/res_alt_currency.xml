@@ -79,10 +79,13 @@
                   </field>
                   <group>
                     <field name="cyclos_user_paths" />
+                    <field name="cyclos_user_sync_domain" widget="domain"
+                        options='{"model": "res.partner.backend"}' />
+                    <field name="cyclos_user_sync_auto" />
+                    <field name="cyclos_user_sync_never_empty" />
                   </group>
                   <button name="cyclos_sync_all_user_fields" type="object"
-                      string="Synchronize all Cyclos users" class="btn-secondary"
-                      confirm="Send the computed fields of every Cyclos user of this currency to Cyclos?"
+                      string="Preview synchronization of all Cyclos users" class="btn-secondary"
                       attrs="{'invisible': [('id', '=', False)]}" />
                 </page>
               </notebook>

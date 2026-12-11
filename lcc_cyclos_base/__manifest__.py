@@ -6,7 +6,7 @@
     "author": "Lokavaluto",
     "website": "https://lokavaluto.fr",
     "category": "Website",
-    "version": "16.0.1.8.0",
+    "version": "16.0.1.10.0",
     "licence": "AGPL-3",
     # any module necessary for this one to work correctly
     "depends": [
@@ -19,6 +19,7 @@
     # always loaded
     "data": [
         "security/ir.model.access.csv",
+        "security/cyclos_sync_rules.xml",
         "wizards/create_cyclos_wallet_wizard.xml",
         "views/cyclos_group_rule.xml",
         "views/res_alt_currency.xml",

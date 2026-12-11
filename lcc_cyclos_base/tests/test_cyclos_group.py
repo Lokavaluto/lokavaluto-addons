@@ -107,7 +107,7 @@ class TestCyclosGroups(CyclosUserFieldsCase):
             edit_data={"77": CYCLOS_USER}, groups={"77": PROFESSIONAL}
         )
         with patch(REQUEST_PATH, side_effect=cyclos):
-            wallet.cyclos_sync_user_fields()
+            self._preview_wallet(wallet).plan_id.action_apply()
         self.assertEqual(wallet.cyclos_group_id.cyclos_id, "200")
         self.assertEqual(wallet.cyclos_group_id.alt_currency_id, currency)
         self.assertEqual(wallet.cyclos_group_id.name, "Professionals")
@@ -122,7 +122,7 @@ class TestCyclosGroups(CyclosUserFieldsCase):
             edit_data={"77": CYCLOS_USER}, groups={"77": PROFESSIONAL}, refuse={"77"}
         )
         with patch(REQUEST_PATH, side_effect=cyclos):
-            wallet._cyclos_sync_user_fields_recording_errors()
+            self._preview_wallet(wallet).plan_id.action_apply()
         self.assertIn("refused", wallet.cyclos_user_sync_error)
         self.assertEqual(wallet.cyclos_group_id.internal_name, "professional")
 
@@ -131,7 +131,7 @@ class TestCyclosGroups(CyclosUserFieldsCase):
         wallet = self._wallet(currency, cyclos_id="77")
         cyclos = FakeCyclosUsers(unreachable=True)
         with patch(REQUEST_PATH, side_effect=cyclos):
-            wallet._cyclos_sync_user_fields_recording_errors()
+            self._preview_wallet(wallet)
         self.assertIn("unreachable", wallet.cyclos_user_sync_error)
         self.assertFalse(wallet.cyclos_user_values_refused)
         self.assertEqual(len(cyclos.calls), 1)
