@@ -154,14 +154,22 @@ class AlternativeCurrency(models.Model):
         ## stays readable by all.
         groups="base.group_user",
     )
+    cyclos_sync_plan_ids = fields.One2many("cyclos.user.sync", "currency_id",
+                                          groups="lcc_lokavaluto_app_connection.group_wallet_accounts_manager,base.group_system",
+                                          help="Synchronization plans belonging to this currency.")
     cyclos_user_paths = fields.Text(
         string="Watched fields",
         readonly=True,
         copy=False,
-        help="Fields read, from the wallet, to compute the Cyclos user fields "
-        "of the wallets of this currency, one per line: when one of them "
-        "changes, Odoo computes the fields again and sends those that "
-        "changed.",
+        help="Fields that the running automatic plans of this currency read, "
+        "through their mapping and their domain, one per line: when one of "
+        "them changes for a wallet, Odoo computes the Cyclos fields of that "
+        "wallet again, and sends them at the next pass if they changed.",
+    )
+    cyclos_sync_running = fields.Boolean(
+        "Automatic synchronization running", compute="_compute_cyclos_sync_running",
+        help="An automatic plan of this currency is running: Odoo sends the "
+        "changes of the wallets it covers to Cyclos by itself.",
     )
 
     cyclos_debit_wallet_partner = fields.Many2one(
@@ -173,6 +181,12 @@ class AlternativeCurrency(models.Model):
     cyclos_date_last_reconversion_check = fields.Datetime(
         "Last reconversion date on Cyclos",
     )
+
+    @api.depends("cyclos_sync_plan_ids.automatic")
+    def _compute_cyclos_sync_running(self):
+        for currency in self:
+            ## Whoever reads the currency form may know whether it runs.
+            currency.cyclos_sync_running = bool(currency.sudo().cyclos_sync_plan_ids.filtered("automatic"))
 
     @api.model_create_multi
     def create(self, vals_list):
@@ -249,7 +263,7 @@ class AlternativeCurrency(models.Model):
         for group in groups:
             self._cyclos_group(group)
 
-    def _cyclos_group(self, cyclos_group):
+    def _cyclos_group(self, cyclos_group, *, persist=True):
         """Return the group of the currency for ``cyclos_group``, a group as
         Cyclos returns it (``id``, ``internalName``, ``name``), adding it or
         bringing it up to date."""
@@ -267,6 +281,8 @@ class AlternativeCurrency(models.Model):
             group = Group.search(
                 domain + [("internal_name", "=", internal_name), ("cyclos_id", "=", False)]
             )
+        if not persist:
+            return group
         if not group:
             return Group.create({**values, "alt_currency_id": self.id})
         changed = {name: value for name, value in values.items() if group[name] != value}
@@ -317,10 +333,12 @@ class AlternativeCurrency(models.Model):
         api_login=False,
         api_password=False,
         headers=None,
+        timeout=None,
+        body=None,
     ):
         """Call the Cyclos REST API, as Odoo's account unless ``api_login``
         and ``api_password`` are given; ``headers`` override the default
-        HTTP headers."""
+        HTTP headers. ``body`` is already serialized and sent verbatim."""
         if data is None:
             data = {}
         self.ensure_one()
@@ -341,22 +359,22 @@ class AlternativeCurrency(models.Model):
             api_url,
             auth=HTTPBasicAuth(api_login, api_password),
             verify=False,
-            data=json.dumps(data),
+            data=json.dumps(data) if body is None else body,
             headers=headers,
+            **({"timeout": timeout} if timeout is not None else {}),
         )
         try:
             res.raise_for_status()
         except requests.exceptions.HTTPError as e:
             if e.response.status_code == 404:
                 msg = f"404 when trying to reach cyclos on {api_url}"
-                raise Exception(msg)
+                raise Exception(msg) from e
             try:
-                e.response.json()
                 _logger.debug(e.response.json())
-            except ValueError as e:
+            except ValueError:
                 _logger.debug(e.response.text)
                 msg = f"Non-json output from cyclos on {api_url}"
-                raise Exception(msg)
+                raise Exception(msg) from e
 
             if e.response.status_code == 422:
                 msg = self.build_cyclos_error_message(e)
@@ -409,6 +427,8 @@ class AlternativeCurrency(models.Model):
         Wallet = self.env["res.partner.backend"]
         data = Wallet._cyclos_user_fields_precommit_data()
         data["reset"].update(self.ids)
+        for plan in self.sudo().cyclos_sync_plan_ids.filtered("automatic"):
+            data["paths"][plan.currency_id.id].update(plan._domain_paths())
         self.env.flush_all()
         for currency in self:
             for path in sorted(leaf_paths(data["paths"].get(currency.id, ()))):
@@ -627,45 +647,9 @@ class AlternativeCurrency(models.Model):
         converted = (self.filtered(lambda currency: currency.engine != "cyclos")
                      if vals.get("engine") == "cyclos" else self.browse())
         result = super().write(vals)
-        if "cyclos_user_mapping_id" in vals:
-            self._cyclos_mapping_changed()
         for currency in converted.filtered(lambda currency: not currency.cyclos_user_mapping_id):
             currency._cyclos_create_default_mapping()
         return result
-
-    def cyclos_sync_all_user_fields(self):
-        """Send the computed fields of every Cyclos user of the currency.
-
-        A wallet whose update fails gets the error in its history; the
-        others are still updated.
-        """
-        self.ensure_one()
-        ## A currency form button calling Cyclos as its administrator for
-        ## every wallet: only the users who may change the currency.
-        self.check_access_rights("write")
-        self.check_access_rule("write")
-        wallets = self.env["res.partner.backend"].search(
-            [
-                ("alt_currency_id", "=", self.id),
-                ("type", "=", "cyclos"),
-                ("cyclos_id", "!=", False),
-            ]
-        )
-        failed = self.env["res.partner.backend"]
-        for wallet in wallets:
-            if wallet._cyclos_sync_user_fields_recording_errors():
-                failed |= wallet
-        return {
-            "type": "ir.actions.client",
-            "tag": "display_notification",
-            "params": {
-                "title": _("Cyclos user fields"),
-                "message": _("%(done)s users updated, %(failed)s failed.")
-                % {"done": len(wallets - failed), "failed": len(failed)},
-                "type": "warning" if failed else "success",
-                "sticky": bool(failed),
-            },
-        }
 
     def build_cyclos_error_message(self, e):
         json_error = e.response.json()

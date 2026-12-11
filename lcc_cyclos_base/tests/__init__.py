@@ -12,7 +12,14 @@ from . import test_res_alt_currency
 from . import test_cyclos_group_rule
 from . import test_cyclos_user_fields
 from . import test_cyclos_mapping
+from . import test_cyclos_plan_definition
+from . import test_cyclos_plan_lifecycle
+from . import test_cyclos_plan_creation
 from . import test_cyclos_user_fields_sync
 from . import test_cyclos_group
 from . import test_cyclos_user_address
 from . import test_cyclos_user_fields_defaults
+from . import test_cyclos_sync_plan
+from . import test_cyclos_sync_concurrency
+from . import test_cyclos_sync_errors
+from . import test_cyclos_sync_views

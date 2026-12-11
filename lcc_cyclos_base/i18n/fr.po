@@ -77,6 +77,7 @@ msgstr "Créer un portefeuille Cyclos"
 
 #. module: lcc_cyclos_base
 #: model:ir.model.fields.selection,name:lcc_cyclos_base.selection__res_partner_backend__type__cyclos
+#: model_terms:ir.ui.view,arch_db:lcc_cyclos_base.res_alt_currency_cyclos_view_form
 msgid "Cyclos"
 msgstr ""
 
@@ -168,19 +169,15 @@ msgstr ""
 #. module: lcc_cyclos_base
 #: model:ir.model.fields,help:lcc_cyclos_base.field_res_partner_backend__cyclos_user_values_refused
 msgid ""
-"Fields of the Cyclos user that Cyclos last refused, as JSON: Odoo sends them"
-" again only from the Synchronize to Cyclos button."
+"Fields of the Cyclos user that Cyclos last refused, as JSON: Odoo does not"
+" automatically retry them until the values change."
 msgstr ""
-"Champs de l'utilisateur Cyclos que Cyclos a refusés en dernier, en JSON : Odoo ne les renvoie que par le bouton Synchroniser vers Cyclos."
+"Champs de l’utilisateur Cyclos que Cyclos a refusés en dernier, en JSON : Odoo ne les renvoie pas automatiquement tant que les valeurs ne changent pas."
 
 #. module: lcc_cyclos_base
 #: model:ir.model.fields,help:lcc_cyclos_base.field_res_alt_currency__cyclos_user_paths
-msgid ""
-"Fields read, from the wallet, to compute the Cyclos user fields of the "
-"wallets of this currency, one per line: when one of them changes, Odoo "
-"computes the fields again and sends those that changed."
-msgstr ""
-"Champs lus, depuis le portefeuille, pour calculer les champs des utilisateurs Cyclos des portefeuilles de cette monnaie, un par ligne : quand l'un d'eux change, Odoo recalcule les champs et envoie ceux qui ont changé."
+msgid "Fields that the running automatic plans of this currency read, through their mapping and their domain, one per line: when one of them changes for a wallet, Odoo computes the Cyclos fields of that wallet again, and sends them at the next pass if they changed."
+msgstr "Champs que lisent les plans automatiques en cours de cette monnaie, par leur correspondance et leur domaine, un par ligne : quand l’un d’eux change pour un portefeuille, Odoo recalcule les champs Cyclos de ce portefeuille et les envoie au passage suivant s’ils ont changé."
 
 #. module: lcc_cyclos_base
 #: model:ir.model.fields,field_description:lcc_cyclos_base.field_res_company__cyclos_date_last_reconversion_check
@@ -547,6 +544,7 @@ msgstr "Archivée"
 
 #. module: lcc_cyclos_base
 #: model_terms:ir.ui.view,arch_db:lcc_cyclos_base.cyclos_group_rule_preview_view_form
+#: model_terms:ir.ui.view,arch_db:lcc_cyclos_base.cyclos_user_sync_preview_view_form
 msgid "Close"
 msgstr "Fermer"
 
@@ -554,6 +552,8 @@ msgstr "Fermer"
 #: model:ir.model.fields,field_description:lcc_cyclos_base.field_create_cyclos_wallet__alt_currency_id
 #: model:ir.model.fields,field_description:lcc_cyclos_base.field_cyclos_group_rule__alt_currency_id
 #: model:ir.model.fields,field_description:lcc_cyclos_base.field_cyclos_group_rule_preview__alt_currency_id
+#: model:ir.model.fields,field_description:lcc_cyclos_base.field_cyclos_user_sync__currency_id
+#: model_terms:ir.ui.view,arch_db:lcc_cyclos_base.cyclos_user_sync_view_search
 #: model:ir.model.fields,field_description:lcc_cyclos_base.field_cyclos_user_mapping__currency_id
 msgid "Currency"
 msgstr "Monnaie"
@@ -562,7 +562,13 @@ msgstr "Monnaie"
 #: model:ir.model,name:lcc_cyclos_base.model_cyclos_group
 #: model:ir.model.fields,field_description:lcc_cyclos_base.field_cyclos_group_rule__cyclos_group_id
 #: model:ir.model.fields,field_description:lcc_cyclos_base.field_cyclos_group_rule_preview__cyclos_group_id
+#: model:ir.model.fields,field_description:lcc_cyclos_base.field_cyclos_user_sync_entry__group_id
 #: model:ir.model.fields,field_description:lcc_cyclos_base.field_res_partner_backend__cyclos_group_id
+#: model:ir.model.fields,field_description:lcc_cyclos_base.field_cyclos_user_sync_line__group_id
+#: model_terms:ir.ui.view,arch_db:lcc_cyclos_base.cyclos_user_sync_entry_view_search
+#: model_terms:ir.ui.view,arch_db:lcc_cyclos_base.cyclos_user_sync_line_view_search
+#: model:ir.model.fields,field_description:lcc_cyclos_base.field_cyclos_user_sync_preview_wallet__group_id
+#: model:ir.model.fields,field_description:lcc_cyclos_base.field_cyclos_user_sync_preview_wallet__group_name
 msgid "Cyclos group"
 msgstr "Groupe Cyclos"
 
@@ -590,6 +596,12 @@ msgstr "Domaine sur le titulaire (contact) du nouveau portefeuille."
 
 #. module: lcc_cyclos_base
 #: model:ir.model.fields,field_description:lcc_cyclos_base.field_cyclos_group_rule_preview__partner_id
+#: model:ir.model.fields,field_description:lcc_cyclos_base.field_cyclos_user_sync_entry__holder_id
+#: model:ir.model.fields,field_description:lcc_cyclos_base.field_cyclos_user_sync_line__holder_id
+#: model_terms:ir.ui.view,arch_db:lcc_cyclos_base.cyclos_user_sync_entry_view_search
+#: model_terms:ir.ui.view,arch_db:lcc_cyclos_base.cyclos_user_sync_line_view_search
+#: model:ir.model.fields,field_description:lcc_cyclos_base.field_cyclos_user_sync_preview_wallet__holder_id
+#: model:ir.model.fields,field_description:lcc_cyclos_base.field_cyclos_user_sync_preview_line__holder_id
 msgid "Holder"
 msgstr "Titulaire"
 
@@ -612,6 +624,7 @@ msgstr "Message"
 #. module: lcc_cyclos_base
 #: model:ir.model.fields,field_description:lcc_cyclos_base.field_cyclos_group_rule__name
 #: model:ir.model.fields,field_description:lcc_cyclos_base.field_cyclos_user_mapping__name
+#: model:ir.model.fields,field_description:lcc_cyclos_base.field_cyclos_user_sync__name
 msgid "Name"
 msgstr "Nom"
 
@@ -689,13 +702,6 @@ msgstr "un domaine est une liste, pas %r"
 
 #. module: lcc_cyclos_base
 #. odoo-python
-#: code:addons/lcc_cyclos_base/models/res_alt_currency.py:0
-#, python-format
-msgid "%(done)s users updated, %(failed)s failed."
-msgstr "%(done)s utilisateurs mis à jour, %(failed)s en échec."
-
-#. module: lcc_cyclos_base
-#. odoo-python
 #: code:addons/lcc_cyclos_base/models/cyclos_user_field.py:0
 #, python-format
 msgid ""
@@ -708,7 +714,12 @@ msgstr "Impossible de calculer le champ Cyclos %(field)s de %(wallet)s à partir
 #: model:ir.model.fields,field_description:lcc_cyclos_base.field_cyclos_group_rule__create_uid
 #: model:ir.model.fields,field_description:lcc_cyclos_base.field_cyclos_group_rule_preview__create_uid
 #: model:ir.model.fields,field_description:lcc_cyclos_base.field_res_alt_currency_cyclos_user_field__create_uid
+#: model:ir.model.fields,field_description:lcc_cyclos_base.field_cyclos_user_sync__create_uid
+#: model:ir.model.fields,field_description:lcc_cyclos_base.field_cyclos_user_sync_entry__create_uid
+#: model:ir.model.fields,field_description:lcc_cyclos_base.field_cyclos_user_sync_line__create_uid
+#: model_terms:ir.ui.view,arch_db:lcc_cyclos_base.cyclos_user_sync_view_search
 #: model:ir.model.fields,field_description:lcc_cyclos_base.field_cyclos_user_mapping__create_uid
+#: model:ir.model.fields,field_description:lcc_cyclos_base.field_cyclos_user_sync__created_by_id
 msgid "Created by"
 msgstr "Créé par"
 
@@ -717,12 +728,19 @@ msgstr "Créé par"
 #: model:ir.model.fields,field_description:lcc_cyclos_base.field_cyclos_group_rule__create_date
 #: model:ir.model.fields,field_description:lcc_cyclos_base.field_cyclos_group_rule_preview__create_date
 #: model:ir.model.fields,field_description:lcc_cyclos_base.field_res_alt_currency_cyclos_user_field__create_date
+#: model:ir.model.fields,field_description:lcc_cyclos_base.field_cyclos_user_sync__create_date
+#: model:ir.model.fields,field_description:lcc_cyclos_base.field_cyclos_user_sync_entry__create_date
+#: model:ir.model.fields,field_description:lcc_cyclos_base.field_cyclos_user_sync_line__create_date
 #: model:ir.model.fields,field_description:lcc_cyclos_base.field_cyclos_user_mapping__create_date
+#: model:ir.model.fields,field_description:lcc_cyclos_base.field_cyclos_user_sync__created_on
 msgid "Created on"
 msgstr "Créé le"
 
 #. module: lcc_cyclos_base
 #: model:ir.model.fields,field_description:lcc_cyclos_base.field_res_alt_currency_cyclos_user_field__name
+#: model:ir.model.fields,field_description:lcc_cyclos_base.field_cyclos_user_sync_line__name
+#: model_terms:ir.ui.view,arch_db:lcc_cyclos_base.cyclos_user_sync_line_view_search
+#: model:ir.model.fields,field_description:lcc_cyclos_base.field_cyclos_user_sync_preview_line__name
 msgid "Cyclos field"
 msgstr "Champ Cyclos"
 
@@ -733,7 +751,6 @@ msgstr "Champ d'utilisateur Cyclos calculé par Odoo"
 
 #. module: lcc_cyclos_base
 #. odoo-python
-#: code:addons/lcc_cyclos_base/models/res_alt_currency.py:0
 #: model_terms:ir.ui.view,arch_db:lcc_cyclos_base.res_alt_currency_cyclos_view_form
 #: model:ir.model.fields,field_description:lcc_cyclos_base.field_cyclos_user_mapping__line_ids
 #, python-format
@@ -745,6 +762,9 @@ msgstr "Champs des utilisateurs Cyclos"
 #: model:ir.model.fields,field_description:lcc_cyclos_base.field_cyclos_group_rule__display_name
 #: model:ir.model.fields,field_description:lcc_cyclos_base.field_cyclos_group_rule_preview__display_name
 #: model:ir.model.fields,field_description:lcc_cyclos_base.field_res_alt_currency_cyclos_user_field__display_name
+#: model:ir.model.fields,field_description:lcc_cyclos_base.field_cyclos_user_sync__display_name
+#: model:ir.model.fields,field_description:lcc_cyclos_base.field_cyclos_user_sync_entry__display_name
+#: model:ir.model.fields,field_description:lcc_cyclos_base.field_cyclos_user_sync_line__display_name
 #: model:ir.model.fields,field_description:lcc_cyclos_base.field_cyclos_user_mapping__display_name
 msgid "Display Name"
 msgstr "Nom affiché"
@@ -766,6 +786,9 @@ msgstr "Champs de l'utilisateur Cyclos qu'Odoo calcule à partir du portefeuille
 #: model:ir.model.fields,field_description:lcc_cyclos_base.field_cyclos_group_rule__id
 #: model:ir.model.fields,field_description:lcc_cyclos_base.field_cyclos_group_rule_preview__id
 #: model:ir.model.fields,field_description:lcc_cyclos_base.field_res_alt_currency_cyclos_user_field__id
+#: model:ir.model.fields,field_description:lcc_cyclos_base.field_cyclos_user_sync__id
+#: model:ir.model.fields,field_description:lcc_cyclos_base.field_cyclos_user_sync_entry__id
+#: model:ir.model.fields,field_description:lcc_cyclos_base.field_cyclos_user_sync_line__id
 #: model:ir.model.fields,field_description:lcc_cyclos_base.field_cyclos_user_mapping__id
 msgid "ID"
 msgstr "ID"
@@ -775,6 +798,9 @@ msgstr "ID"
 #: model:ir.model.fields,field_description:lcc_cyclos_base.field_cyclos_group_rule____last_update
 #: model:ir.model.fields,field_description:lcc_cyclos_base.field_cyclos_group_rule_preview____last_update
 #: model:ir.model.fields,field_description:lcc_cyclos_base.field_res_alt_currency_cyclos_user_field____last_update
+#: model:ir.model.fields,field_description:lcc_cyclos_base.field_cyclos_user_sync____last_update
+#: model:ir.model.fields,field_description:lcc_cyclos_base.field_cyclos_user_sync_entry____last_update
+#: model:ir.model.fields,field_description:lcc_cyclos_base.field_cyclos_user_sync_line____last_update
 #: model:ir.model.fields,field_description:lcc_cyclos_base.field_cyclos_user_mapping____last_update
 msgid "Last Modified on"
 msgstr "Dernière modification le"
@@ -784,6 +810,9 @@ msgstr "Dernière modification le"
 #: model:ir.model.fields,field_description:lcc_cyclos_base.field_cyclos_group_rule__write_uid
 #: model:ir.model.fields,field_description:lcc_cyclos_base.field_cyclos_group_rule_preview__write_uid
 #: model:ir.model.fields,field_description:lcc_cyclos_base.field_res_alt_currency_cyclos_user_field__write_uid
+#: model:ir.model.fields,field_description:lcc_cyclos_base.field_cyclos_user_sync__write_uid
+#: model:ir.model.fields,field_description:lcc_cyclos_base.field_cyclos_user_sync_entry__write_uid
+#: model:ir.model.fields,field_description:lcc_cyclos_base.field_cyclos_user_sync_line__write_uid
 #: model:ir.model.fields,field_description:lcc_cyclos_base.field_cyclos_user_mapping__write_uid
 msgid "Last Updated by"
 msgstr "Dernière mise à jour par"
@@ -793,6 +822,9 @@ msgstr "Dernière mise à jour par"
 #: model:ir.model.fields,field_description:lcc_cyclos_base.field_cyclos_group_rule__write_date
 #: model:ir.model.fields,field_description:lcc_cyclos_base.field_cyclos_group_rule_preview__write_date
 #: model:ir.model.fields,field_description:lcc_cyclos_base.field_res_alt_currency_cyclos_user_field__write_date
+#: model:ir.model.fields,field_description:lcc_cyclos_base.field_cyclos_user_sync__write_date
+#: model:ir.model.fields,field_description:lcc_cyclos_base.field_cyclos_user_sync_entry__write_date
+#: model:ir.model.fields,field_description:lcc_cyclos_base.field_cyclos_user_sync_line__write_date
 #: model:ir.model.fields,field_description:lcc_cyclos_base.field_cyclos_user_mapping__write_date
 msgid "Last Updated on"
 msgstr "Dernière mise à jour le"
@@ -806,30 +838,412 @@ msgid ""
 msgstr "Nom d'un champ du portefeuille, ou expression Python où les champs du portefeuille sont des noms et ``record`` est le portefeuille. Une valeur qui commence par ``=`` est toujours une expression Python."
 
 #. module: lcc_cyclos_base
-#: model_terms:ir.ui.view,arch_db:lcc_cyclos_base.res_alt_currency_cyclos_view_form
-msgid ""
-"Send the computed fields of every Cyclos user of this currency to Cyclos?"
-msgstr "Envoyer à Cyclos les champs calculés de tous les utilisateurs Cyclos de cette monnaie ?"
-
-#. module: lcc_cyclos_base
 #: model:ir.model.fields,field_description:lcc_cyclos_base.field_res_alt_currency_cyclos_user_field__sequence
+#: model:ir.model.fields,field_description:lcc_cyclos_base.field_cyclos_user_sync__sequence
 msgid "Sequence"
 msgstr "Séquence"
 
 #. module: lcc_cyclos_base
-#: model_terms:ir.ui.view,arch_db:lcc_cyclos_base.res_alt_currency_cyclos_view_form
-msgid "Synchronize all Cyclos users"
-msgstr "Synchroniser tous les utilisateurs Cyclos"
+#: model_terms:ir.ui.view,arch_db:lcc_cyclos_base.wallet_cyclos_form_view
+msgid "Create plan Odoo → Cyclos"
+msgstr "Créer plan Odoo → Cyclos"
 
 #. module: lcc_cyclos_base
-#: model_terms:ir.ui.view,arch_db:lcc_cyclos_base.wallet_cyclos_form_view
-msgid "Synchronize to Cyclos"
-msgstr "Synchroniser vers Cyclos"
+#. odoo-python
+#: code:addons/lcc_cyclos_base/models/cyclos_sync_plan.py:0
+msgid "Synchronization records can only be changed by the synchronization workflow."
+msgstr "Seul le processus de synchronisation peut modifier ces enregistrements."
+
+#. module: lcc_cyclos_base
+#. odoo-python
+#: code:addons/lcc_cyclos_base/models/cyclos_sync_plan.py:0
+msgid "Cyclos user synchronization"
+msgstr "Synchronisation des utilisateurs Cyclos"
+
+#. module: lcc_cyclos_base
+#. odoo-python
+#: code:addons/lcc_cyclos_base/models/wallet.py:0
+#, python-format
+msgid "Saving this address would empty %(fields)s. Enable these fields in Cyclos's address configuration or turn off Never empty fields in Cyclos."
+msgstr "Enregistrer cette adresse viderait %(fields)s. Activez ces champs dans la configuration des adresses de Cyclos ou désactivez l’option Ne jamais vider les champs dans Cyclos."
+
+#. module: lcc_cyclos_base
+#. odoo-python
+#: code:addons/lcc_cyclos_base/models/cyclos_sync_plan.py:0
+msgid "No existing Cyclos wallet matches the scope."
+msgstr "Aucun portefeuille Cyclos existant ne correspond au périmètre."
+
+#. module: lcc_cyclos_base
+#. odoo-python
+#: code:addons/lcc_cyclos_base/models/cyclos_sync_plan.py:0
+msgid "Sending was interrupted before the outcome was recorded."
+msgstr "L’envoi a été interrompu avant l’enregistrement du résultat."
+
+#. module: lcc_cyclos_base
+#: model:ir.model.fields,field_description:lcc_cyclos_base.field_cyclos_user_sync_entry__login_fingerprint
+msgid "Cyclos login fingerprint at build time"
+msgstr "Empreinte de l’identifiant Cyclos lors de la préparation"
+
+#. module: lcc_cyclos_base
+#: model:ir.model.fields,field_description:lcc_cyclos_base.field_cyclos_user_sync_entry__principal_type
+msgid "Cyclos login type at build time"
+msgstr "Type d’identifiant Cyclos lors de la préparation"
+
+#. module: lcc_cyclos_base
+#: model:ir.model.fields,field_description:lcc_cyclos_base.field_cyclos_user_sync_entry__accepted_count
+msgid "Accepted requests"
+msgstr "Requêtes acceptées"
+
+#. module: lcc_cyclos_base
+#: model:ir.model.fields.selection,name:lcc_cyclos_base.selection__cyclos_user_sync_entry__state__sending
+msgid "Sending"
+msgstr "Envoi en cours"
+
+#. module: lcc_cyclos_base
+#: model:ir.model.fields.selection,name:lcc_cyclos_base.selection__cyclos_user_sync_entry__state__partial
+#: model:ir.model.fields.selection,name:lcc_cyclos_base.selection__cyclos_user_sync_preview_wallet__state__partial
+msgid "Partially applied"
+msgstr "Partiellement appliquée"
+
+#. module: lcc_cyclos_base
+#: model:ir.model.fields.selection,name:lcc_cyclos_base.selection__cyclos_user_sync_entry__state__uncertain
+#: model:ir.model.fields.selection,name:lcc_cyclos_base.selection__cyclos_user_sync_preview_wallet__state__uncertain
+msgid "Outcome uncertain"
+msgstr "Résultat incertain"
+
+#. module: lcc_cyclos_base
+#: model:ir.model.fields,field_description:lcc_cyclos_base.field_cyclos_user_sync_preview_wallet__address_enabled_fields
+msgid "Cyclos address fields at build time"
+msgstr "Champs d’adresse Cyclos lors de la préparation"
+
+#. module: lcc_cyclos_base
+#: model:ir.model.fields,field_description:lcc_cyclos_base.field_cyclos_user_sync_entry__sending_token
+msgid "Current Cyclos send marker"
+msgstr "Marqueur de l’envoi Cyclos en cours"
+
+#. module: lcc_cyclos_base
+#: model:ir.model.fields,field_description:lcc_cyclos_base.field_cyclos_user_sync__never_empty
+msgid "Never empty fields in Cyclos"
+msgstr "Ne jamais vider les champs dans Cyclos"
+
+#. module: lcc_cyclos_base
+#. odoo-python
+#: code:addons/lcc_cyclos_base/models/cyclos_sync_plan.py:0
+#, python-format
+msgid "Invalid wallet synchronization domain: %s"
+msgstr "Domaine de synchronisation des portefeuilles non valide : %s"
+
+#. module: lcc_cyclos_base
+#: model:ir.model.fields.selection,name:lcc_cyclos_base.selection__cyclos_user_sync_line__action__keep
+#: model:ir.model.fields.selection,name:lcc_cyclos_base.selection__cyclos_user_sync_preview_line__action__keep
+msgid "Keep"
+msgstr "Conserver"
+
+#. module: lcc_cyclos_base
+#. odoo-python
+#: code:addons/lcc_cyclos_base/models/cyclos_sync_plan.py:0
+msgid "The Cyclos wallet has changed."
+msgstr "Le portefeuille Cyclos a changé."
+
+#. module: lcc_cyclos_base
+#: model:ir.model,name:lcc_cyclos_base.model_cyclos_sync_workflow
+msgid "Cyclos Synchronization Workflow"
+msgstr "Processus de synchronisation Cyclos"
+
+#. module: lcc_cyclos_base
+#: model:ir.model,name:lcc_cyclos_base.model_cyclos_user_sync
+msgid "Cyclos User Synchronization Plan"
+msgstr "Plan de synchronisation des utilisateurs Cyclos"
+
+#. module: lcc_cyclos_base
+#: model:ir.model,name:lcc_cyclos_base.model_cyclos_user_sync_entry
+msgid "Cyclos User Synchronization Entry"
+msgstr "Entrée de synchronisation d’un utilisateur Cyclos"
+
+#. module: lcc_cyclos_base
+#: model:ir.model,name:lcc_cyclos_base.model_cyclos_user_sync_line
+msgid "Cyclos User Synchronization Field Change"
+msgstr "Modification d’un champ d’utilisateur Cyclos"
+
+#. module: lcc_cyclos_base
+#: model:ir.model.fields,field_description:lcc_cyclos_base.field_cyclos_user_sync__automatic
+#: model:ir.model.fields,field_description:lcc_cyclos_base.field_cyclos_user_sync_entry__automatic
+#: model_terms:ir.ui.view,arch_db:lcc_cyclos_base.cyclos_user_sync_view_search
+#: model:ir.model.fields,field_description:lcc_cyclos_base.field_cyclos_user_sync_preview__automatic
+msgid "Automatic"
+msgstr "Automatique"
+
+#. module: lcc_cyclos_base
+#: model:ir.model.fields,field_description:lcc_cyclos_base.field_cyclos_user_sync__entry_ids
+msgid "Entries"
+msgstr "Entrées"
+
+#. module: lcc_cyclos_base
+#: model_terms:ir.ui.view,arch_db:lcc_cyclos_base.cyclos_user_sync_view_form
+msgid "Name this plan"
+msgstr "Nommer ce plan"
+
+#. module: lcc_cyclos_base
+#: model:ir.model.fields,field_description:lcc_cyclos_base.field_cyclos_user_sync_entry__plan_id
+#: model:ir.model.fields,field_description:lcc_cyclos_base.field_cyclos_user_sync_line__plan_id
+#: model_terms:ir.ui.view,arch_db:lcc_cyclos_base.cyclos_user_sync_entry_view_search
+#: model_terms:ir.ui.view,arch_db:lcc_cyclos_base.cyclos_user_sync_line_view_search
+#: model:ir.model.fields,field_description:lcc_cyclos_base.field_cyclos_user_sync__plan_title
+#: model:ir.model.fields,field_description:lcc_cyclos_base.field_cyclos_user_sync_preview__plan_id
+msgid "Plan"
+msgstr "Plan"
+
+#. module: lcc_cyclos_base
+#: model:ir.actions.server,name:lcc_cyclos_base.action_cyclos_sync_duplicate
+msgid "Duplicate"
+msgstr "Dupliquer"
+
+#. module: lcc_cyclos_base
+#: model:ir.model.fields,field_description:lcc_cyclos_base.field_cyclos_user_sync_entry__wallet_id
+#: model:ir.model.fields,field_description:lcc_cyclos_base.field_cyclos_user_sync_preview_wallet__wallet_id
+msgid "Wallet"
+msgstr "Portefeuille"
+
+#. module: lcc_cyclos_base
+#: model:ir.model.fields,field_description:lcc_cyclos_base.field_cyclos_user_sync_entry__state
+#: model:ir.model.fields,field_description:lcc_cyclos_base.field_cyclos_user_sync_line__entry_state
+#: model_terms:ir.ui.view,arch_db:lcc_cyclos_base.cyclos_user_sync_entry_view_search
+#: model:ir.model.fields,field_description:lcc_cyclos_base.field_cyclos_user_sync_preview__state
+#: model:ir.model.fields,field_description:lcc_cyclos_base.field_cyclos_user_sync_preview_wallet__state
+msgid "State"
+msgstr "État"
 
 #. module: lcc_cyclos_base
 #: model_terms:ir.ui.view,arch_db:lcc_cyclos_base.res_alt_currency_cyclos_view_form
 msgid "Mappings"
 msgstr "Correspondances"
+
+#. module: lcc_cyclos_base
+#: model:ir.model.fields,field_description:lcc_cyclos_base.field_cyclos_user_sync__mapping_id
+msgid "Mapping"
+msgstr "Correspondance"
+
+#. module: lcc_cyclos_base
+#: model:ir.model.fields,field_description:lcc_cyclos_base.field_cyclos_user_sync__wallet_domain
+msgid "Wallet Domain"
+msgstr "Domaine des portefeuilles"
+
+#. module: lcc_cyclos_base
+#: model:ir.model.fields,field_description:lcc_cyclos_base.field_cyclos_user_sync__wallet_limit
+msgid "Wallets processed per pass"
+msgstr "Portefeuilles traités par passage"
+
+#. module: lcc_cyclos_base
+#: model:ir.model.fields,field_description:lcc_cyclos_base.field_cyclos_user_sync__drain
+msgid "Run again until caught up"
+msgstr "Relancer jusqu’à épuisement"
+
+#. module: lcc_cyclos_base
+#: model:ir.model.fields,field_description:lcc_cyclos_base.field_res_alt_currency__cyclos_sync_plan_ids
+msgid "Cyclos Sync Plan"
+msgstr "Plans de synchronisation Cyclos"
+
+#. module: lcc_cyclos_base
+#: model:ir.model.fields,field_description:lcc_cyclos_base.field_cyclos_user_sync_line__source_plan_id
+msgid "Source Plan"
+msgstr "Plan source"
+
+#. module: lcc_cyclos_base
+#: model:ir.model.fields,field_description:lcc_cyclos_base.field_cyclos_user_sync__currency_imposed
+msgid "Currency Imposed"
+msgstr "Monnaie imposée"
+
+#. module: lcc_cyclos_base
+#: model:ir.model.fields,help:lcc_cyclos_base.field_cyclos_user_sync__mapping_id
+msgid "Mapping used to read or write Cyclos fields for this plan."
+msgstr "Correspondance utilisée par ce plan pour lire ou écrire les champs Cyclos."
+
+#. module: lcc_cyclos_base
+#: model:ir.model.fields,help:lcc_cyclos_base.field_cyclos_user_sync__wallet_domain
+msgid "Only existing Cyclos wallets matching this domain are eligible."
+msgstr "Seuls les portefeuilles Cyclos existants qui correspondent à ce domaine sont admissibles."
+
+#. module: lcc_cyclos_base
+#: model:ir.model.fields,help:lcc_cyclos_base.field_cyclos_user_sync__never_empty
+msgid "An empty value in Odoo leaves the Cyclos value untouched."
+msgstr "Une valeur vide dans Odoo ne modifie pas la valeur dans Cyclos."
+
+#. module: lcc_cyclos_base
+#: model:ir.model.fields,help:lcc_cyclos_base.field_cyclos_user_sync__sequence
+msgid "Earlier plans run first; later plans win conflicting fields."
+msgstr "Les premiers plans s’exécutent en premier ; pour un même champ, le dernier plan l’emporte."
+
+#. module: lcc_cyclos_base
+#: model:ir.model.fields,help:lcc_cyclos_base.field_cyclos_user_sync__wallet_limit
+msgid "Maximum number of wallets processed per scheduled pass."
+msgstr "Nombre maximal de portefeuilles traités à chaque passage de l’action planifiée."
+
+#. module: lcc_cyclos_base
+#: model:ir.model.fields,help:lcc_cyclos_base.field_cyclos_user_sync__drain
+msgid "Run the scheduled action again if this plan made progress and still has eligible wallets to send."
+msgstr "Relancer l’action planifiée si ce plan a progressé et qu’il reste des portefeuilles admissibles à envoyer."
+
+#. module: lcc_cyclos_base
+#: model:ir.model.fields,help:lcc_cyclos_base.field_cyclos_user_sync_entry__automatic
+msgid "This attempt was created by automatic sending."
+msgstr "Cette tentative a été créée par l’envoi automatique."
+
+#. module: lcc_cyclos_base
+#: model:ir.model.fields,help:lcc_cyclos_base.field_res_alt_currency__cyclos_sync_plan_ids
+msgid "Synchronization plans belonging to this currency."
+msgstr "Plans de synchronisation de cette monnaie."
+
+#. module: lcc_cyclos_base
+#: model:ir.model.fields,help:lcc_cyclos_base.field_cyclos_user_sync_line__source_plan_id
+msgid "Plan whose mapping supplied this field's value."
+msgstr "Plan dont la correspondance a fourni la valeur de ce champ."
+
+#. module: lcc_cyclos_base
+#. odoo-python
+#: code:addons/lcc_cyclos_base/models/cyclos_sync_plan.py:0
+#: model:ir.model.constraint,message:lcc_cyclos_base.constraint_cyclos_user_sync_positive_wallet_limit
+msgid "The wallet limit must be positive."
+msgstr "La limite de portefeuilles doit être positive."
+
+#. module: lcc_cyclos_base
+#. odoo-python
+#: code:addons/lcc_cyclos_base/models/cyclos_sync_plan.py:0
+msgid "The plan mapping must belong to its currency."
+msgstr "La correspondance du plan doit appartenir à sa monnaie."
+
+#. module: lcc_cyclos_base
+#. odoo-python
+#: code:addons/lcc_cyclos_base/models/cyclos_sync_plan.py:0
+msgid "Only administrators can configure automatic synchronization."
+msgstr "Seuls les administrateurs peuvent configurer la synchronisation automatique."
+
+#. module: lcc_cyclos_base
+#: model:ir.model.fields.selection,name:lcc_cyclos_base.selection__cyclos_user_sync_preview__state__applying
+msgid "Applying"
+msgstr "En cours d’application"
+
+#. module: lcc_cyclos_base
+#: model:ir.model.fields.selection,name:lcc_cyclos_base.selection__cyclos_user_sync_preview__state__done
+msgid "Done"
+msgstr "Terminé"
+
+#. module: lcc_cyclos_base
+#. odoo-python
+#: code:addons/lcc_cyclos_base/models/cyclos_sync_plan.py:0
+msgid "A synchronization pass is running; apply again in a moment."
+msgstr "Une passe de synchronisation est en cours ; réessayez dans un instant."
+
+#. module: lcc_cyclos_base
+#. odoo-python
+#: code:addons/lcc_cyclos_base/models/cyclos_sync_plan.py:0
+msgid "There are no ready entries to apply."
+msgstr "Aucune entrée n’est prête à être appliquée."
+
+#. module: lcc_cyclos_base
+#: model:ir.model.fields.selection,name:lcc_cyclos_base.selection__cyclos_user_sync_preview__state__ready
+msgid "Ready"
+msgstr "Prête"
+
+#. module: lcc_cyclos_base
+#: model:ir.model.fields.selection,name:lcc_cyclos_base.selection__cyclos_user_sync_entry__state__applied
+#: model:ir.model.fields.selection,name:lcc_cyclos_base.selection__cyclos_user_sync_preview_wallet__state__applied
+msgid "Applied"
+msgstr "Appliquée"
+
+#. module: lcc_cyclos_base
+#: model:ir.model.fields.selection,name:lcc_cyclos_base.selection__cyclos_user_sync_entry__state__refused
+#: model:ir.model.fields.selection,name:lcc_cyclos_base.selection__cyclos_user_sync_preview_wallet__state__refused
+#: model:ir.model.fields,field_description:lcc_cyclos_base.field_cyclos_user_sync_preview__refused_count
+msgid "Refused"
+msgstr "Refusée"
+
+#. module: lcc_cyclos_base
+#: model:ir.model.fields.selection,name:lcc_cyclos_base.selection__cyclos_user_sync_entry__state__failed
+#: model:ir.model.fields.selection,name:lcc_cyclos_base.selection__cyclos_user_sync_preview_wallet__state__failed
+msgid "Failed"
+msgstr "En échec"
+
+#. module: lcc_cyclos_base
+#: model:ir.model.fields,field_description:lcc_cyclos_base.field_cyclos_user_sync_entry__values_snapshot
+msgid "Computed values at build time"
+msgstr "Valeurs calculées lors de la préparation"
+
+#. module: lcc_cyclos_base
+#: model:ir.model.fields,field_description:lcc_cyclos_base.field_cyclos_user_sync_entry__remote_id
+msgid "Cyclos user ID"
+msgstr "Identifiant de l’utilisateur Cyclos"
+
+#. module: lcc_cyclos_base
+#: model:ir.model.fields,field_description:lcc_cyclos_base.field_cyclos_user_sync_entry__server_url
+msgid "Cyclos server at build time"
+msgstr "Serveur Cyclos lors de la préparation"
+
+#. module: lcc_cyclos_base
+#: model:ir.model.fields,field_description:lcc_cyclos_base.field_cyclos_user_sync_entry__requests
+#: model:ir.model.fields,field_description:lcc_cyclos_base.field_cyclos_user_sync_entry__requests_text
+#: model_terms:ir.ui.view,arch_db:lcc_cyclos_base.cyclos_user_sync_entry_view_form
+msgid "Stored requests"
+msgstr "Requêtes enregistrées"
+
+#. module: lcc_cyclos_base
+#: model:ir.model.fields,field_description:lcc_cyclos_base.field_cyclos_user_sync_entry__error
+#: model:ir.model.fields,field_description:lcc_cyclos_base.field_cyclos_user_sync_preview_wallet__error
+msgid "Error"
+msgstr "Erreur"
+
+#. module: lcc_cyclos_base
+#: model:ir.model.fields,field_description:lcc_cyclos_base.field_cyclos_user_sync_entry__line_ids
+#: model:ir.model.fields,field_description:lcc_cyclos_base.field_cyclos_user_sync__line_ids
+#: model_terms:ir.ui.view,arch_db:lcc_cyclos_base.cyclos_user_sync_entry_view_form
+#: model_terms:ir.ui.view,arch_db:lcc_cyclos_base.cyclos_user_sync_line_view_tree
+#: model_terms:ir.ui.view,arch_db:lcc_cyclos_base.cyclos_user_sync_preview_view_form
+#: model:ir.model.fields,field_description:lcc_cyclos_base.field_cyclos_user_sync_preview__line_ids
+#: model:ir.model.fields,field_description:lcc_cyclos_base.field_cyclos_user_sync_preview_wallet__line_ids
+msgid "Field changes"
+msgstr "Modifications de champs"
+
+#. module: lcc_cyclos_base
+#: model:ir.model.fields,field_description:lcc_cyclos_base.field_cyclos_user_sync_line__entry_id
+msgid "Entry"
+msgstr "Entrée"
+
+#. module: lcc_cyclos_base
+#: model:ir.model.fields,field_description:lcc_cyclos_base.field_cyclos_user_sync_line__cyclos_value
+#: model:ir.model.fields,field_description:lcc_cyclos_base.field_cyclos_user_sync_preview_line__cyclos_value
+msgid "Cyclos value"
+msgstr "Valeur Cyclos"
+
+#. module: lcc_cyclos_base
+#: model:ir.model.fields,field_description:lcc_cyclos_base.field_cyclos_user_sync_line__odoo_value
+#: model:ir.model.fields,field_description:lcc_cyclos_base.field_cyclos_user_sync_preview_line__odoo_value
+msgid "Odoo value"
+msgstr "Valeur Odoo"
+
+#. module: lcc_cyclos_base
+#: model:ir.model.fields,field_description:lcc_cyclos_base.field_cyclos_user_sync_line__action
+#: model_terms:ir.ui.view,arch_db:lcc_cyclos_base.cyclos_user_sync_line_view_search
+#: model:ir.model.fields,field_description:lcc_cyclos_base.field_cyclos_user_sync_preview_line__action
+msgid "Action"
+msgstr "Action"
+
+#. module: lcc_cyclos_base
+#: model:ir.model.fields.selection,name:lcc_cyclos_base.selection__cyclos_user_sync_line__action__fill
+#: model:ir.model.fields.selection,name:lcc_cyclos_base.selection__cyclos_user_sync_preview_line__action__fill
+msgid "Fill"
+msgstr "Renseigner"
+
+#. module: lcc_cyclos_base
+#: model:ir.model.fields.selection,name:lcc_cyclos_base.selection__cyclos_user_sync_line__action__replace
+#: model:ir.model.fields.selection,name:lcc_cyclos_base.selection__cyclos_user_sync_preview_line__action__replace
+msgid "Replace"
+msgstr "Remplacer"
+
+#. module: lcc_cyclos_base
+#: model:ir.model.fields.selection,name:lcc_cyclos_base.selection__cyclos_user_sync_line__action__empty
+#: model_terms:ir.ui.view,arch_db:lcc_cyclos_base.cyclos_user_sync_line_view_search
+#: model:ir.model.fields.selection,name:lcc_cyclos_base.selection__cyclos_user_sync_preview_line__action__empty
+msgid "Empty"
+msgstr "Vider"
 
 #. module: lcc_cyclos_base
 #. odoo-python
@@ -1054,15 +1468,32 @@ msgid "The position of the address of %(holder)s is not a number: %(error)s"
 msgstr "La position de l'adresse de %(holder)s n'est pas un nombre : %(error)s"
 
 #. module: lcc_cyclos_base
-#: model_terms:ir.ui.view,arch_db:lcc_cyclos_base.res_alt_currency_cyclos_view_form
+#: model_terms:ir.ui.view,arch_db:lcc_cyclos_base.cyclos_user_sync_preview_view_form
+msgid "Apply"
+msgstr "Appliquer"
+
+#. module: lcc_cyclos_base
+#: model_terms:ir.ui.view,arch_db:lcc_cyclos_base.cyclos_user_sync_preview_view_form
+msgid "Apply the changes shown in this preview?"
+msgstr "Appliquer les modifications affichées dans cet aperçu ?"
+
+#. module: lcc_cyclos_base
+#: model_terms:ir.ui.view,arch_db:lcc_cyclos_base.cyclos_user_sync_preview_view_form
 msgid ""
-"Changing the selected mapping or its lines changes the fields of\n"
-"                    every Cyclos user of this currency whose computed values change:\n"
-"                    Odoo sends them within minutes."
-msgstr ""
-"Changer la correspondance sélectionnée ou modifier ses lignes modifie les champs\n"
-"                    de chaque utilisateur Cyclos de cette monnaie dont les valeurs calculées\n"
-"                    changent : Odoo les envoie en quelques minutes."
+"Applying this plan writes to Cyclos. It does not import profile values into "
+"Odoo."
+msgstr "L’application de ce plan écrit dans Cyclos. Elle n’importe aucune valeur de profil dans Odoo."
+
+#. module: lcc_cyclos_base
+#: model:ir.model.fields,field_description:lcc_cyclos_base.field_cyclos_user_sync_preview__can_apply
+msgid "Can apply"
+msgstr "Application possible"
+
+#. module: lcc_cyclos_base
+#: model:ir.model.fields,field_description:lcc_cyclos_base.field_cyclos_user_sync_entry__change_count
+#: model:ir.model.fields,field_description:lcc_cyclos_base.field_cyclos_user_sync_preview_wallet__change_count
+msgid "Changes"
+msgstr "Modifications"
 
 #. module: lcc_cyclos_base
 #: model:ir.model,name:lcc_cyclos_base.model_cyclos_user_mapping
@@ -1112,6 +1543,374 @@ msgid ""
 msgstr "Aucune correspondance Cyclos n'est sélectionnée pour %s : renseignez « Correspondance utilisée pour créer les portefeuilles » sur la monnaie avant de créer des portefeuilles Cyclos."
 
 #. module: lcc_cyclos_base
+#: model_terms:ir.ui.view,arch_db:lcc_cyclos_base.cyclos_user_sync_line_view_form
+msgid "Cyclos field change"
+msgstr "Modification de champ Cyclos"
+
+#. module: lcc_cyclos_base
+#: model:ir.actions.act_window,name:lcc_cyclos_base.action_cyclos_user_sync_line
+#: model:ir.actions.act_window,name:lcc_cyclos_base.action_cyclos_user_sync_plan_lines
+msgid "Cyclos field changes"
+msgstr "Modifications des champs Cyclos"
+
+#. module: lcc_cyclos_base
+#: model:ir.actions.act_window,name:lcc_cyclos_base.action_cyclos_user_sync_entry
+#: model:ir.actions.act_window,name:lcc_cyclos_base.action_cyclos_user_sync_wallet_entries
+#: model_terms:ir.ui.view,arch_db:lcc_cyclos_base.cyclos_user_sync_entry_view_tree
+msgid "Cyclos plan entries"
+msgstr "Entrées des plans Cyclos"
+
+#. module: lcc_cyclos_base
+#: model_terms:ir.ui.view,arch_db:lcc_cyclos_base.cyclos_user_sync_entry_view_form
+msgid "Cyclos plan entry"
+msgstr "Entrée de plan Cyclos"
+
+#. module: lcc_cyclos_base
+#: model_terms:ir.ui.view,arch_db:lcc_cyclos_base.res_alt_currency_cyclos_view_form
+msgid "Cyclos specific parameters"
+msgstr "Paramètres propres à Cyclos"
+
+#. module: lcc_cyclos_base
+#: model_terms:ir.ui.view,arch_db:lcc_cyclos_base.cyclos_user_sync_view_form
+msgid "Cyclos synchronization plan"
+msgstr "Plan de synchronisation Cyclos"
+
+#. module: lcc_cyclos_base
+#: model:ir.actions.act_window,name:lcc_cyclos_base.action_cyclos_user_sync
+#: model:ir.actions.act_window,name:lcc_cyclos_base.action_cyclos_user_sync_currency_plans
+#: model:ir.ui.menu,name:lcc_cyclos_base.menu_cyclos_user_sync
+#: model_terms:ir.ui.view,arch_db:lcc_cyclos_base.cyclos_user_sync_view_tree
+msgid "Cyclos synchronization plans"
+msgstr "Plans de synchronisation Cyclos"
+
+#. module: lcc_cyclos_base
+#: model_terms:ir.ui.view,arch_db:lcc_cyclos_base.res_alt_currency_cyclos_view_form
+msgid "Plans"
+msgstr "Plans"
+
+#. module: lcc_cyclos_base
+#: model_terms:ir.ui.view,arch_db:lcc_cyclos_base.cyclos_user_sync_view_form
+#: model_terms:ir.ui.view,arch_db:lcc_cyclos_base.cyclos_user_sync_preview_view_form
+msgid "Entries needing attention"
+msgstr "Entrées à vérifier"
+
+#. module: lcc_cyclos_base
+#: model_terms:ir.ui.view,arch_db:lcc_cyclos_base.cyclos_user_sync_line_view_search
+msgid "Entry state"
+msgstr "État de l’entrée"
+
+#. module: lcc_cyclos_base
+#: model:ir.model.fields,field_description:lcc_cyclos_base.field_cyclos_user_sync__failed_count
+msgid "Failed entries"
+msgstr "Entrées en échec"
+
+#. module: lcc_cyclos_base
+#: model_terms:ir.ui.view,arch_db:lcc_cyclos_base.cyclos_user_sync_preview_view_form
+msgid "Fields"
+msgstr "Champs"
+
+#. module: lcc_cyclos_base
+#: model:ir.model.fields,field_description:lcc_cyclos_base.field_cyclos_user_sync_preview__keep_count
+msgid "Fields kept"
+msgstr "Champs conservés"
+
+#. module: lcc_cyclos_base
+#: model:ir.model.fields,field_description:lcc_cyclos_base.field_cyclos_user_sync_preview__empty_count
+msgid "Fields to empty"
+msgstr "Champs à vider"
+
+#. module: lcc_cyclos_base
+#: model:ir.model.fields,field_description:lcc_cyclos_base.field_cyclos_user_sync_preview__fill_count
+msgid "Fields to fill"
+msgstr "Champs à remplir"
+
+#. module: lcc_cyclos_base
+#: model:ir.model.fields,field_description:lcc_cyclos_base.field_cyclos_user_sync_preview__replace_count
+msgid "Fields to replace"
+msgstr "Champs à remplacer"
+
+#. module: lcc_cyclos_base
+#: model_terms:ir.ui.view,arch_db:lcc_cyclos_base.cyclos_user_sync_entry_view_search
+#: model_terms:ir.ui.view,arch_db:lcc_cyclos_base.cyclos_user_sync_line_view_search
+#: model_terms:ir.ui.view,arch_db:lcc_cyclos_base.cyclos_user_sync_view_search
+msgid "Group By"
+msgstr "Regrouper par"
+
+#. module: lcc_cyclos_base
+#: model_terms:ir.ui.view,arch_db:lcc_cyclos_base.cyclos_user_sync_entry_view_search
+msgid "Needs attention"
+msgstr "À vérifier"
+
+#. module: lcc_cyclos_base
+#: model_terms:ir.actions.act_window,help:lcc_cyclos_base.action_cyclos_user_sync_line
+#: model_terms:ir.actions.act_window,help:lcc_cyclos_base.action_cyclos_user_sync_plan_lines
+msgid "No Cyclos field changes to show."
+msgstr "Aucune modification de champ Cyclos à afficher."
+
+#. module: lcc_cyclos_base
+#: model_terms:ir.actions.act_window,help:lcc_cyclos_base.action_cyclos_user_sync_entry
+#: model_terms:ir.actions.act_window,help:lcc_cyclos_base.action_cyclos_user_sync_wallet_entries
+msgid "No Cyclos plan entries to show."
+msgstr "Aucune entrée de plan Cyclos à afficher."
+
+#. module: lcc_cyclos_base
+#: model_terms:ir.actions.act_window,help:lcc_cyclos_base.action_cyclos_user_sync
+#: model_terms:ir.actions.act_window,help:lcc_cyclos_base.action_cyclos_user_sync_currency_plans
+msgid "No Cyclos synchronization plans to show."
+msgstr "Aucun plan de synchronisation Cyclos à afficher."
+
+#. module: lcc_cyclos_base
+#: model_terms:ir.ui.view,arch_db:lcc_cyclos_base.cyclos_user_sync_entry_view_form
+msgid "No HTTP requests stored."
+msgstr "Aucune requête HTTP enregistrée."
+
+#. module: lcc_cyclos_base
+#: model_terms:ir.ui.view,arch_db:lcc_cyclos_base.cyclos_user_sync_view_form
+msgid "Open field changes list"
+msgstr "Ouvrir la liste des modifications de champs"
+
+#. module: lcc_cyclos_base
+#: model:ir.model.fields,field_description:lcc_cyclos_base.field_cyclos_user_sync__partial_count
+msgid "Partially applied entries"
+msgstr "Entrées appliquées en partie"
+
+#. module: lcc_cyclos_base
+#. odoo-python
+#: code:addons/lcc_cyclos_base/models/cyclos_sync_plan.py:0
+msgid "Enter a plan name."
+msgstr "Saisissez un nom de plan."
+
+#. module: lcc_cyclos_base
+#: model_terms:ir.ui.view,arch_db:lcc_cyclos_base.cyclos_user_sync_preview_view_form
+msgid "Progress"
+msgstr "Progression"
+
+#. module: lcc_cyclos_base
+#: model:ir.model.fields,field_description:lcc_cyclos_base.field_cyclos_user_sync__refused_count
+msgid "Refused entries"
+msgstr "Entrées refusées"
+
+#. module: lcc_cyclos_base
+#: model_terms:ir.ui.view,arch_db:lcc_cyclos_base.cyclos_user_sync_entry_view_search
+msgid "Search Cyclos plan entries"
+msgstr "Rechercher des entrées de plans Cyclos"
+
+#. module: lcc_cyclos_base
+#: model_terms:ir.ui.view,arch_db:lcc_cyclos_base.cyclos_user_sync_view_search
+msgid "Search Cyclos synchronization plans"
+msgstr "Rechercher des plans de synchronisation Cyclos"
+
+#. module: lcc_cyclos_base
+#: model_terms:ir.ui.view,arch_db:lcc_cyclos_base.cyclos_user_sync_line_view_search
+msgid "Search field changes"
+msgstr "Rechercher des modifications de champs"
+
+#. module: lcc_cyclos_base
+#: model_terms:ir.actions.act_window,help:lcc_cyclos_base.action_cyclos_user_sync
+#: model_terms:ir.actions.act_window,help:lcc_cyclos_base.action_cyclos_user_sync_currency_plans
+msgid "Choose New to create a synchronization plan."
+msgstr "Cliquez sur « Nouveau » pour créer un plan de synchronisation."
+
+#. module: lcc_cyclos_base
+#: model:ir.actions.act_window,name:lcc_cyclos_base.action_cyclos_user_sync_new
+msgid "Create a synchronization plan"
+msgstr "Créer un plan de synchronisation"
+
+#. module: lcc_cyclos_base
+#: model:ir.actions.server,name:lcc_cyclos_base.action_cyclos_user_sync_wallets
+msgid "Create a Cyclos plan"
+msgstr "Créer un plan Cyclos"
+
+#. module: lcc_cyclos_base
+#: model_terms:ir.ui.view,arch_db:lcc_cyclos_base.res_alt_currency_cyclos_view_form
+msgid "Create a plan"
+msgstr "Créer un plan"
+
+#. module: lcc_cyclos_base
+#: model_terms:ir.ui.view,arch_db:lcc_cyclos_base.cyclos_user_sync_view_form
+msgid "Copy mapping"
+msgstr "Copier la correspondance"
+
+#. module: lcc_cyclos_base
+#: model:ir.model.fields,help:lcc_cyclos_base.field_cyclos_user_sync__currency_id
+msgid "Currency whose wallets this plan can synchronize."
+msgstr "Monnaie dont ce plan peut synchroniser les portefeuilles."
+
+#. module: lcc_cyclos_base
+#. odoo-python
+#: code:addons/lcc_cyclos_base/models/cyclos_sync_plan.py:0
+msgid "Use the currency selected for this plan."
+msgstr "Utilisez la monnaie sélectionnée pour ce plan."
+
+#. module: lcc_cyclos_base
+#: model:ir.model.fields,help:lcc_cyclos_base.field_cyclos_user_sync__created_by_id
+msgid "Odoo user who created this plan."
+msgstr "Utilisateur Odoo qui a créé ce plan."
+
+#. module: lcc_cyclos_base
+#: model:ir.model.fields,help:lcc_cyclos_base.field_cyclos_user_sync__created_on
+msgid "Date and time this plan was created."
+msgstr "Date et heure de création de ce plan."
+
+#. module: lcc_cyclos_base
+#: model:ir.model.fields,help:lcc_cyclos_base.field_cyclos_user_sync__entry_ids
+msgid "Wallet attempts recorded in this plan, including earlier attempts kept for review."
+msgstr "Tentatives enregistrées pour les portefeuilles de ce plan, y compris les tentatives précédentes conservées pour consultation."
+
+#. module: lcc_cyclos_base
+#: model:ir.model.fields,help:lcc_cyclos_base.field_cyclos_user_sync__line_ids
+msgid "Field comparisons from all retained attempts in this plan."
+msgstr "Comparaisons de champs de toutes les tentatives conservées dans ce plan."
+
+#. module: lcc_cyclos_base
+#: model:ir.model.fields,help:lcc_cyclos_base.field_cyclos_user_sync_preview__fill_count
+msgid "Number of field comparisons that propose filling an empty value in the receiving system."
+msgstr "Nombre de comparaisons qui proposent de remplir un champ vide dans le système de destination."
+
+#. module: lcc_cyclos_base
+#: model:ir.model.fields,help:lcc_cyclos_base.field_cyclos_user_sync_preview__replace_count
+msgid "Number of field comparisons that propose replacing one non-empty value with another."
+msgstr "Nombre de comparaisons qui proposent de remplacer une valeur non vide par une autre."
+
+#. module: lcc_cyclos_base
+#: model:ir.model.fields,help:lcc_cyclos_base.field_cyclos_user_sync_preview__empty_count
+msgid "Number of field comparisons that propose clearing an existing value."
+msgstr "Nombre de comparaisons qui proposent de vider un champ déjà renseigné."
+
+#. module: lcc_cyclos_base
+#: model:ir.model.fields,help:lcc_cyclos_base.field_cyclos_user_sync_preview__keep_count
+msgid "Number of field comparisons that keep the existing value because the incoming value is empty and protected."
+msgstr "Nombre de comparaisons qui conservent la valeur existante parce que la valeur entrante est vide et que la protection est activée."
+
+#. module: lcc_cyclos_base
+#: model:ir.model.fields,help:lcc_cyclos_base.field_cyclos_user_sync__refused_count
+msgid "Number of attempts rejected by a validation check or by the receiving system."
+msgstr "Nombre de tentatives rejetées par une vérification ou par le système de destination."
+
+#. module: lcc_cyclos_base
+#: model:ir.model.fields,help:lcc_cyclos_base.field_cyclos_user_sync__failed_count
+msgid "Number of attempts that could not finish because of an error, such as a connection failure."
+msgstr "Nombre de tentatives qui n’ont pas pu aboutir à cause d’une erreur, par exemple une panne de connexion."
+
+#. module: lcc_cyclos_base
+#: model:ir.model.fields,help:lcc_cyclos_base.field_cyclos_user_sync__partial_count
+msgid "Number of attempts for which Cyclos accepted some writes before the rest stopped."
+msgstr "Nombre de tentatives pour lesquelles Cyclos a accepté certaines écritures avant l’arrêt des suivantes."
+
+#. module: lcc_cyclos_base
+#: model:ir.model.fields,help:lcc_cyclos_base.field_cyclos_user_sync__uncertain_count
+msgid "Number of attempts for which Odoo cannot tell whether Cyclos accepted a write."
+msgstr "Nombre de tentatives pour lesquelles Odoo ne sait pas si Cyclos a accepté une écriture."
+
+#. module: lcc_cyclos_base
+#: model:ir.model.fields,help:lcc_cyclos_base.field_cyclos_user_sync_entry__plan_id
+#: model:ir.model.fields,help:lcc_cyclos_base.field_cyclos_user_sync_line__plan_id
+#: model:ir.model.fields,help:lcc_cyclos_base.field_cyclos_user_sync_preview__plan_id
+msgid "Synchronization plan that recorded this wallet attempt."
+msgstr "Plan de synchronisation qui a enregistré cette tentative pour le portefeuille."
+
+#. module: lcc_cyclos_base
+#: model:ir.model.fields,help:lcc_cyclos_base.field_cyclos_user_sync_entry__wallet_id
+#: model:ir.model.fields,help:lcc_cyclos_base.field_cyclos_user_sync_preview_wallet__wallet_id
+msgid "Wallet this attempt compares or updates."
+msgstr "Portefeuille comparé ou mis à jour par cette tentative."
+
+#. module: lcc_cyclos_base
+#: model:ir.model.fields,help:lcc_cyclos_base.field_cyclos_user_sync_entry__holder_id
+#: model:ir.model.fields,help:lcc_cyclos_base.field_cyclos_user_sync_line__holder_id
+#: model:ir.model.fields,help:lcc_cyclos_base.field_cyclos_user_sync_preview_wallet__holder_id
+#: model:ir.model.fields,help:lcc_cyclos_base.field_cyclos_user_sync_preview_line__holder_id
+msgid "Contact who held the wallet when this attempt was built."
+msgstr "Contact qui détenait le portefeuille au moment de la comparaison."
+
+#. module: lcc_cyclos_base
+#: model:ir.model.fields,help:lcc_cyclos_base.field_cyclos_user_sync_entry__group_id
+#: model:ir.model.fields,help:lcc_cyclos_base.field_cyclos_user_sync_line__group_id
+#: model:ir.model.fields,help:lcc_cyclos_base.field_cyclos_user_sync_preview_wallet__group_id
+#: model:ir.model.fields,help:lcc_cyclos_base.field_cyclos_user_sync_preview_wallet__group_name
+msgid "Cyclos user group used to choose the mapping lines for this attempt."
+msgstr "Groupe d’utilisateurs Cyclos qui détermine les lignes de correspondance utilisées pour cette tentative."
+
+#. module: lcc_cyclos_base
+#: model:ir.model.fields,help:lcc_cyclos_base.field_cyclos_user_sync_entry__state
+#: model:ir.model.fields,help:lcc_cyclos_base.field_cyclos_user_sync_line__entry_state
+msgid "A refusal is not retried automatically until the values change. Failed, partial and uncertain automatic attempts are compared again on a later pass. A missing user is not retried. Manual plans never retry on their own."
+msgstr "Après un refus, Odoo ne réessaie pas automatiquement tant que les valeurs ne changent pas. Après une tentative automatique en échec, partielle ou au résultat incertain, Odoo compare de nouveau les valeurs lors d’un passage ultérieur. Un utilisateur introuvable n’est pas réessayé. Les plans manuels ne sont jamais réessayés seuls."
+
+#. module: lcc_cyclos_base
+#: model:ir.model.fields.selection,name:lcc_cyclos_base.selection__cyclos_user_sync_entry__state__missing
+#: model:ir.model.fields.selection,name:lcc_cyclos_base.selection__cyclos_user_sync_preview_wallet__state__missing
+#: model:ir.model.fields,field_description:lcc_cyclos_base.field_cyclos_user_sync_preview__missing_count
+msgid "Missing in Cyclos"
+msgstr "Introuvable dans Cyclos"
+
+#. module: lcc_cyclos_base
+#: model:ir.model.fields,field_description:lcc_cyclos_base.field_cyclos_user_sync__missing_count
+msgid "Missing users"
+msgstr "Utilisateurs introuvables"
+
+#. module: lcc_cyclos_base
+#: model:ir.model.fields,help:lcc_cyclos_base.field_cyclos_user_sync__missing_count
+msgid "Number of attempts for which Cyclos reported that the user no longer exists."
+msgstr "Nombre de tentatives pour lesquelles Cyclos indique que l’utilisateur n’existe plus."
+
+#. module: lcc_cyclos_base
+#: model:ir.model.fields,help:lcc_cyclos_base.field_cyclos_user_sync_entry__accepted_count
+msgid "Number of write requests Cyclos accepted for this wallet attempt."
+msgstr "Nombre de demandes d’écriture acceptées par Cyclos pour cette tentative."
+
+#. module: lcc_cyclos_base
+#: model:ir.model.fields,help:lcc_cyclos_base.field_cyclos_user_sync_entry__change_count
+#: model:ir.model.fields,help:lcc_cyclos_base.field_cyclos_user_sync_preview_wallet__change_count
+msgid "Number of fields to fill, replace or empty for this wallet; kept values are not counted."
+msgstr "Nombre de champs à remplir, à remplacer ou à vider pour ce portefeuille, sans compter les valeurs conservées."
+
+#. module: lcc_cyclos_base
+#: model:ir.model.fields,help:lcc_cyclos_base.field_cyclos_user_sync_entry__requests_text
+msgid "Exact writes prepared for Cyclos, in the order Odoo sends them."
+msgstr "Écritures exactes préparées pour Cyclos, dans l’ordre où Odoo les envoie."
+
+#. module: lcc_cyclos_base
+#: model:ir.model.fields,help:lcc_cyclos_base.field_cyclos_user_sync_entry__error
+#: model:ir.model.fields,help:lcc_cyclos_base.field_cyclos_user_sync_preview_wallet__error
+msgid "Reason this attempt could not finish or needs attention."
+msgstr "Raison pour laquelle cette tentative n’a pas abouti ou nécessite une vérification."
+
+#. module: lcc_cyclos_base
+#: model:ir.model.fields,help:lcc_cyclos_base.field_cyclos_user_sync_entry__line_ids
+msgid "Fields compared for this wallet, with the original values and the planned action."
+msgstr "Champs comparés pour ce portefeuille, avec les valeurs d’origine et l’action prévue."
+
+#. module: lcc_cyclos_base
+#: model:ir.model.fields,help:lcc_cyclos_base.field_cyclos_user_sync_line__name
+#: model:ir.model.fields,help:lcc_cyclos_base.field_cyclos_user_sync_preview_line__name
+msgid "Cyclos field compared on this line."
+msgstr "Champ Cyclos comparé sur cette ligne."
+
+#. module: lcc_cyclos_base
+#: model:ir.model.fields,help:lcc_cyclos_base.field_cyclos_user_sync_line__cyclos_value
+#: model:ir.model.fields,help:lcc_cyclos_base.field_cyclos_user_sync_preview_line__cyclos_value
+msgid "Value read from Cyclos when this attempt was built."
+msgstr "Valeur lue dans Cyclos au moment de la comparaison."
+
+#. module: lcc_cyclos_base
+#: model:ir.model.fields,help:lcc_cyclos_base.field_cyclos_user_sync_line__odoo_value
+#: model:ir.model.fields,help:lcc_cyclos_base.field_cyclos_user_sync_preview_line__odoo_value
+msgid "Value read or calculated in Odoo when this attempt was built."
+msgstr "Valeur lue ou calculée dans Odoo au moment de la comparaison."
+
+#. module: lcc_cyclos_base
+#: model:ir.model.fields,help:lcc_cyclos_base.field_cyclos_user_sync_line__action
+#: model:ir.model.fields,help:lcc_cyclos_base.field_cyclos_user_sync_preview_line__action
+msgid "What the plan proposes for the value in the receiving system: fill, replace, empty or keep it."
+msgstr "Action proposée sur la valeur dans le système de destination : la renseigner, la remplacer, la vider ou la conserver."
+
+#. module: lcc_cyclos_base
+#: model:ir.model.fields,help:lcc_cyclos_base.field_cyclos_user_mapping__name
+msgid "Name used to recognize this mapping when choosing it on a plan or currency."
+msgstr "Nom qui permet de reconnaître cette correspondance lors de sa sélection sur un plan ou une monnaie."
+
+#. module: lcc_cyclos_base
 #: model:ir.model.fields,help:lcc_cyclos_base.field_cyclos_user_mapping__currency_id
 msgid "Currency whose wallets and Cyclos groups this mapping is for."
 msgstr "Monnaie à laquelle appartiennent les portefeuilles et groupes Cyclos de cette correspondance."
@@ -1125,6 +1924,62 @@ msgstr "Règles classées qui indiquent quelle valeur Odoo utiliser pour chaque 
 #: model:ir.model.fields,help:lcc_cyclos_base.field_res_alt_currency_cyclos_user_field__sequence
 msgid "Order of this rule in the mapping. Drag the handle to move it."
 msgstr "Position de cette règle dans la correspondance. Faites glisser la poignée pour la déplacer."
+
+#. module: lcc_cyclos_base
+#: model:ir.model.fields,help:lcc_cyclos_base.field_cyclos_user_sync__automatic
+msgid "Run this export automatically for eligible wallets."
+msgstr "Exécuter cet export automatiquement pour les portefeuilles admissibles."
+
+#. module: lcc_cyclos_base
+#. odoo-python
+#: code:addons/lcc_cyclos_base/models/wallet.py:0
+msgid "Select wallets that have an existing Cyclos user."
+msgstr "Sélectionnez des portefeuilles qui ont un utilisateur Cyclos existant."
+
+#. module: lcc_cyclos_base
+#. odoo-python
+#: code:addons/lcc_cyclos_base/models/wallet.py:0
+msgid "Select Cyclos wallets of the same currency."
+msgstr "Sélectionnez des portefeuilles Cyclos de la même monnaie."
+
+#. module: lcc_cyclos_base
+#. odoo-python
+#: code:addons/lcc_cyclos_base/models/cyclos_sync_plan.py:0
+msgid "Only administrators can copy mappings."
+msgstr "Seuls les administrateurs peuvent copier des correspondances."
+
+#. module: lcc_cyclos_base
+#. odoo-python
+#: code:addons/lcc_cyclos_base/models/cyclos_sync_plan.py:0
+msgid "Select a Cyclos currency."
+msgstr "Sélectionnez une monnaie Cyclos."
+
+#. module: lcc_cyclos_base
+#. odoo-python
+#: code:addons/lcc_cyclos_base/models/cyclos_sync_plan.py:0
+msgid "Select a Cyclos mapping."
+msgstr "Sélectionnez une correspondance Cyclos."
+
+#. module: lcc_cyclos_base
+#: model_terms:ir.ui.view,arch_db:lcc_cyclos_base.cyclos_user_sync_entry_view_form
+msgid "Technical"
+msgstr "Technique"
+
+#. module: lcc_cyclos_base
+#: model_terms:ir.ui.view,arch_db:lcc_cyclos_base.cyclos_user_sync_entry_view_tree
+#: model_terms:ir.ui.view,arch_db:lcc_cyclos_base.cyclos_user_sync_view_form
+msgid "Total changes"
+msgstr "Total des modifications"
+
+#. module: lcc_cyclos_base
+#: model:ir.model.fields,field_description:lcc_cyclos_base.field_cyclos_user_sync__uncertain_count
+msgid "Uncertain entries"
+msgstr "Entrées au résultat incertain"
+
+#. module: lcc_cyclos_base
+#: model_terms:ir.ui.view,arch_db:lcc_cyclos_base.res_alt_currency_cyclos_view_form
+msgid "username"
+msgstr "identifiant"
 
 #. module: lcc_cyclos_base
 #: model:mail.template,body_html:lcc_cyclos_base.mail_template_cyclos_link
@@ -1289,3 +2144,197 @@ msgstr "Trop d'e-mails de confirmation ont été envoyés pour ce compte : utili
 #, python-format
 msgid "Your Cyclos account is now linked: sign in with Cyclos again."
 msgstr "Votre compte Cyclos est maintenant lié : connectez-vous à nouveau avec Cyclos."
+
+#. module: lcc_cyclos_base
+#: model_terms:ir.ui.view,arch_db:lcc_cyclos_base.cyclos_user_sync_view_form
+#: model_terms:ir.ui.view,arch_db:lcc_cyclos_base.cyclos_user_sync_preview_view_form
+#: code:addons/lcc_cyclos_base/models/cyclos_sync_plan.py:0
+msgid "Preview"
+msgstr "Aperçu"
+
+#. module: lcc_cyclos_base
+#: model_terms:ir.ui.view,arch_db:lcc_cyclos_base.cyclos_user_sync_view_form
+msgid "Attempts"
+msgstr "Tentatives"
+
+#. module: lcc_cyclos_base
+#: model_terms:ir.ui.view,arch_db:lcc_cyclos_base.cyclos_user_sync_view_form
+msgid "Field details"
+msgstr "Détail par champ"
+
+#. module: lcc_cyclos_base
+#: model_terms:ir.ui.view,arch_db:lcc_cyclos_base.cyclos_user_sync_preview_view_form
+#: model:ir.model.fields,field_description:lcc_cyclos_base.field_cyclos_user_sync_preview__entry_ids
+msgid "Wallets"
+msgstr "Portefeuilles"
+
+#. module: lcc_cyclos_base
+#: model:ir.model.fields.selection,name:lcc_cyclos_base.selection__cyclos_user_sync_preview__state__reading
+msgid "Reading"
+msgstr "Lecture en cours"
+
+#. module: lcc_cyclos_base
+#: model:ir.model.fields.selection,name:lcc_cyclos_base.selection__cyclos_user_sync_preview_wallet__state__pending
+#: model:ir.model.fields,field_description:lcc_cyclos_base.field_cyclos_user_sync_preview__pending_count
+msgid "To read"
+msgstr "À lire"
+
+#. module: lcc_cyclos_base
+#: model:ir.model.fields.selection,name:lcc_cyclos_base.selection__cyclos_user_sync_preview_wallet__state__ready
+#: model:ir.model.fields,field_description:lcc_cyclos_base.field_cyclos_user_sync_preview__ready_count
+msgid "To apply"
+msgstr "À appliquer"
+
+#. module: lcc_cyclos_base
+#: model:ir.model.fields.selection,name:lcc_cyclos_base.selection__cyclos_user_sync_preview_wallet__state__unchanged
+#: model:ir.model.fields,field_description:lcc_cyclos_base.field_cyclos_user_sync_preview__unchanged_count
+msgid "Unchanged"
+msgstr "Sans changement"
+
+#. module: lcc_cyclos_base
+#: model:ir.model.fields.selection,name:lcc_cyclos_base.selection__cyclos_user_sync_preview_wallet__state__changed
+#: model:ir.model.fields,field_description:lcc_cyclos_base.field_cyclos_user_sync_preview__changed_count
+msgid "Changed since the preview"
+msgstr "Modifié depuis l’aperçu"
+
+#. module: lcc_cyclos_base
+#: model:ir.model.fields,field_description:lcc_cyclos_base.field_cyclos_user_sync_preview__failed_count
+msgid "Failed reads"
+msgstr "Échecs de lecture"
+
+#. module: lcc_cyclos_base
+#: model:ir.model.fields,field_description:lcc_cyclos_base.field_cyclos_user_sync_preview_wallet__log_id
+msgid "Attempt"
+msgstr "Tentative"
+
+#. module: lcc_cyclos_base
+#: model:ir.model.fields,help:lcc_cyclos_base.field_cyclos_user_sync_preview__state
+msgid "Current stage of this preview."
+msgstr "Étape actuelle de cet aperçu."
+
+#. module: lcc_cyclos_base
+#: model:ir.model.fields,help:lcc_cyclos_base.field_cyclos_user_sync_preview__entry_ids
+msgid "Wallets selected for this preview."
+msgstr "Portefeuilles sélectionnés pour cet aperçu."
+
+#. module: lcc_cyclos_base
+#: model:ir.model.fields,help:lcc_cyclos_base.field_cyclos_user_sync_preview__line_ids
+msgid "Fields compared in this preview."
+msgstr "Champs comparés dans cet aperçu."
+
+#. module: lcc_cyclos_base
+#: model:ir.model.fields,help:lcc_cyclos_base.field_cyclos_user_sync_preview__pending_count
+msgid "Wallets waiting for a Cyclos read."
+msgstr "Portefeuilles en attente de lecture dans Cyclos."
+
+#. module: lcc_cyclos_base
+#: model:ir.model.fields,help:lcc_cyclos_base.field_cyclos_user_sync_preview__ready_count
+msgid "Wallets with changes to apply."
+msgstr "Portefeuilles avec des modifications à appliquer."
+
+#. module: lcc_cyclos_base
+#: model:ir.model.fields,help:lcc_cyclos_base.field_cyclos_user_sync_preview__unchanged_count
+msgid "Wallets requiring no writes."
+msgstr "Portefeuilles ne nécessitant aucune écriture."
+
+#. module: lcc_cyclos_base
+#: model:ir.model.fields,help:lcc_cyclos_base.field_cyclos_user_sync_preview__refused_count
+msgid "Wallets refused by Odoo or Cyclos."
+msgstr "Portefeuilles refusés par Odoo ou Cyclos."
+
+#. module: lcc_cyclos_base
+#: model:ir.model.fields,help:lcc_cyclos_base.field_cyclos_user_sync_preview__missing_count
+msgid "Users not found in Cyclos."
+msgstr "Utilisateurs introuvables dans Cyclos."
+
+#. module: lcc_cyclos_base
+#: model:ir.model.fields,help:lcc_cyclos_base.field_cyclos_user_sync_preview__failed_count
+msgid "Wallets that could not be read."
+msgstr "Portefeuilles dont la lecture a échoué."
+
+#. module: lcc_cyclos_base
+#: model:ir.model.fields,help:lcc_cyclos_base.field_cyclos_user_sync_preview__changed_count
+msgid "Wallets skipped after a change."
+msgstr "Portefeuilles ignorés à la suite d’une modification."
+
+#. module: lcc_cyclos_base
+#: model:ir.model.fields,help:lcc_cyclos_base.field_cyclos_user_sync_preview_wallet__log_id
+msgid "Journal entry created on Apply."
+msgstr "Tentative inscrite au journal lors de l’application."
+
+#. module: lcc_cyclos_base
+#: model:ir.model.fields,help:lcc_cyclos_base.field_cyclos_user_sync_preview_wallet__state
+msgid "Status of this wallet in the preview."
+msgstr "État de ce portefeuille dans l’aperçu."
+
+#. module: lcc_cyclos_base
+#. odoo-python
+#: code:addons/lcc_cyclos_base/models/cyclos_sync_plan.py:0
+msgid "Wait for the current preview to finish applying."
+msgstr "Attendez la fin de l’application de l’aperçu en cours."
+
+#. module: lcc_cyclos_base
+#. odoo-python
+#: code:addons/lcc_cyclos_base/models/cyclos_sync_plan.py:0
+msgid "Only the preview creator can perform this action."
+msgstr "Seul le créateur de l’aperçu peut effectuer cette action."
+
+#. module: lcc_cyclos_base
+#. odoo-python
+#: code:addons/lcc_cyclos_base/models/cyclos_sync_plan.py:0
+msgid "A plan with journal entries cannot be deleted."
+msgstr "Impossible de supprimer un plan dont le journal contient des tentatives."
+
+#. module: lcc_cyclos_base
+#. odoo-python
+#: code:addons/lcc_cyclos_base/models/cyclos_sync_plan.py:0
+msgid "Cyclos user changed since the preview."
+msgstr "L’utilisateur Cyclos a été modifié depuis l’aperçu."
+
+#. module: lcc_cyclos_base
+#: model:ir.model,name:lcc_cyclos_base.model_cyclos_user_sync_preview
+msgid "Cyclos synchronization preview"
+msgstr "Aperçu de la synchronisation Cyclos"
+
+#. module: lcc_cyclos_base
+#: model:ir.model,name:lcc_cyclos_base.model_cyclos_user_sync_preview_wallet
+#: model:ir.rule,name:lcc_cyclos_base.cyclos_preview_wallet_owner_rule
+msgid "Cyclos wallet preview"
+msgstr "Aperçu du portefeuille Cyclos"
+
+#. module: lcc_cyclos_base
+#: model:ir.model,name:lcc_cyclos_base.model_cyclos_user_sync_preview_line
+#: model:ir.rule,name:lcc_cyclos_base.cyclos_preview_line_owner_rule
+msgid "Cyclos field preview"
+msgstr "Aperçu du champ Cyclos"
+
+#. module: lcc_cyclos_base
+#: model:ir.model.fields,field_description:lcc_cyclos_base.field_cyclos_user_sync_preview__in_progress
+msgid "In progress"
+msgstr "En cours"
+
+#. module: lcc_cyclos_base
+#: model:ir.model.fields,help:lcc_cyclos_base.field_cyclos_user_sync__name
+#: model:ir.model.fields,help:lcc_cyclos_base.field_cyclos_user_sync__plan_title
+msgid "Name that identifies the synchronization plan in its list."
+msgstr "Nom qui identifie le plan de synchronisation dans sa liste."
+
+#. module: lcc_cyclos_base
+#: model:ir.model.fields,field_description:lcc_cyclos_base.field_res_alt_currency__cyclos_sync_running
+msgid "Automatic synchronization running"
+msgstr "Synchronisation automatique en cours"
+
+#. module: lcc_cyclos_base
+#: model:ir.model.fields,help:lcc_cyclos_base.field_res_alt_currency__cyclos_sync_running
+msgid "An automatic plan of this currency is running: Odoo sends the changes of the wallets it covers to Cyclos by itself."
+msgstr "Un plan automatique de cette monnaie est en cours : Odoo envoie de lui-même à Cyclos les changements des portefeuilles qu’il couvre."
+
+#. module: lcc_cyclos_base
+#: model_terms:ir.ui.view,arch_db:lcc_cyclos_base.res_alt_currency_cyclos_view_form
+msgid "No automatic plan is running for this currency: Odoo does not send any change to Cyclos by itself."
+msgstr "Aucun plan automatique n’est en cours pour cette monnaie : Odoo n’envoie de lui-même aucun changement à Cyclos."
+
+#. module: lcc_cyclos_base
+#: model_terms:ir.ui.view,arch_db:lcc_cyclos_base.wallet_cyclos_form_view
+msgid "Cyclos journal"
+msgstr "Journal Cyclos"

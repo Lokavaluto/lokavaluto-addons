@@ -47,6 +47,7 @@ class TestCyclosUserFieldsSync(CyclosUserFieldsCase):
     def _synced_wallet(self, mapping, cyclos_id="77", **partner_values):
         """Return a wallet whose computed fields Cyclos already has."""
         currency = self._currency(mapping)
+        self._definition(currency, automatic=True)
         wallet = self._wallet(currency, cyclos_id=cyclos_id, **partner_values)
         wallet.cyclos_user_values_sent = wallet.cyclos_user_values
         self._commit()
@@ -77,6 +78,17 @@ class TestCyclosUserFieldsSync(CyclosUserFieldsCase):
         wallet.partner_id.street = "1 rue X"
         self._commit()
         self.assertFalse(wallet.cyclos_user_sync_needed)
+
+    def test_change_without_running_plan_does_not_mark_wallet_or_wake_cron(self):
+        currency = self._currency({"city": "partner_id.city"})
+        wallet = self._wallet(currency)
+        wallet.cyclos_user_values_sent = wallet.cyclos_user_values
+        self._commit()
+        triggers = self._triggers()
+        wallet.partner_id.city = "Lyon"
+        self._commit()
+        self.assertFalse(wallet.cyclos_user_sync_needed)
+        self.assertEqual(self._triggers(), triggers)
 
     def test_internal_contact_write_recomputes_restricted_sync_values(self):
         wallet = self._synced_wallet({"city": "partner_id.city"})
@@ -165,6 +177,7 @@ class TestCyclosUserFieldsSync(CyclosUserFieldsCase):
 
     def test_mapping_reading_a_field_that_cannot_be_watched_is_refused(self):
         currency = self._currency()
+        self._definition(currency, automatic=True)
         self._wallet(currency)
         with self.assertRaisesRegex(UserError, r"partner_id\.self"):
             currency.cyclos_user_mapping_id.write(
@@ -198,6 +211,7 @@ class TestCyclosUserFieldsSync(CyclosUserFieldsCase):
             [("module", "=", module), ("name", "=", name)]
         ).unlink()
         currency = self._currency({"city": "partner_id.city"})
+        self._definition(currency, automatic=True)
         wallet = self._wallet(currency)
         self._commit()
         self.assertTrue(wallet.cyclos_user_sync_needed)
@@ -214,6 +228,11 @@ class TestCyclosUserFieldsSync(CyclosUserFieldsCase):
         (sent,) = cyclos.sent("put", "/users/77")
         self.assertEqual(sent["customValues"], {"city": "Lyon"})
         self.assertFalse(wallet.cyclos_user_sync_needed)
+        entry = self.env["cyclos.user.sync.entry"].search([("wallet_id", "=", wallet.id)]).ensure_one()
+        self.assertEqual((entry.automatic, entry.state), (True, "applied"))
+        self.assertEqual(entry._request_data(), [
+            {"method": "PUT", "entrypoint": "/users/77", "data": sent},
+        ])
 
     def test_refused_values_are_recorded_and_not_sent_again(self):
         wallet = self._synced_wallet({"city": "partner_id.city"})
@@ -244,8 +263,9 @@ class TestCyclosUserFieldsSync(CyclosUserFieldsCase):
         ## The database may have only the language being tested active.
         self.env["res.lang"]._activate_lang("en_US")
         with patch(REQUEST_PATH, side_effect=cyclos):
-            with self.assertRaisesRegex(UserError, r"the field secret of the user of Holder"):
-                wallet.with_context(lang="en_US").cyclos_sync_user_fields()
+            entry = self._preview_wallet(wallet.with_context(lang="en_US"))
+        self.assertEqual(entry.state, "refused")
+        self.assertRegex(entry.error, r"the field secret of the user of Holder")
 
     ## Module update
 

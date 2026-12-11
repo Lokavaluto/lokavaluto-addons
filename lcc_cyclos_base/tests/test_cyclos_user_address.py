@@ -1,3 +1,4 @@
+import json
 from unittest.mock import patch
 
 from odoo.exceptions import UserError, ValidationError
@@ -33,11 +34,20 @@ class TestCyclosUserAddress(CyclosUserFieldsCase):
             **kwargs,
         )
 
-    def _sync(self, mapping, cyclos, **partner_values):
+    def _sync(self, mapping, cyclos, refused=None, never_empty=True, **partner_values):
         currency = self._currency(mapping)
         wallet = self._wallet(currency, cyclos_id="77", **partner_values)
         with patch(REQUEST_PATH, side_effect=cyclos):
-            wallet.cyclos_sync_user_fields()
+            plan = self._definition(currency, never_empty=never_empty)
+            entry = self._open_preview(plan).entry_ids
+            if refused is None:
+                if entry.state == "unchanged":
+                    self.assertFalse(entry.requests or entry.preview_id.can_apply)
+                else:
+                    entry.preview_id.action_apply()
+            else:
+                self.assertEqual(entry.state, "refused")
+                self.assertRegex(entry.error, refused)
         return wallet
 
     ## Lines
@@ -79,7 +89,8 @@ class TestCyclosUserAddress(CyclosUserFieldsCase):
         self.assertEqual(user["name"], "Holder")
         self.assertNotIn("address.city", user["customValues"])
         self.assertEqual(cyclos.sent("put", "/addresses/5")[0]["city"], "Nantes")
-        self.assertEqual(wallet.cyclos_user_values_sent, wallet.cyclos_user_values)
+        self.assertEqual(json.loads(wallet.cyclos_user_values_sent),
+                         {"address.city": "Nantes", "name": "Holder"})
 
     def test_user_without_address_gets_a_hidden_default_one(self):
         cyclos = self._cyclos(addresses={})
@@ -118,35 +129,53 @@ class TestCyclosUserAddress(CyclosUserFieldsCase):
 
     def test_address_field_not_used_by_cyclos_is_refused_before_sending(self):
         cyclos = self._cyclos()
-        with self.assertRaisesRegex(UserError, "address.country"):
-            self._sync({"name": '"x"', "address.country": '"FR"'}, cyclos)
+        self._sync({"name": '"x"', "address.country": '"FR"'}, cyclos, refused="address.country")
         self.assertFalse(cyclos.sent("put", "/users/77"))
         self.assertFalse(cyclos.sent("put", "/addresses/5"))
 
     def test_address_odoo_may_not_edit_is_refused(self):
         cyclos = self._cyclos(editable=("name",))
-        with self.assertRaisesRegex(UserError, "address.city"):
-            self._sync({"address.city": "partner_id.city"}, cyclos)
+        self._sync({"address.city": "partner_id.city"}, cyclos, refused="address.city")
         self.assertFalse(cyclos.sent("put", "/addresses/5"))
 
     def test_several_default_addresses_are_refused(self):
         cyclos = self._cyclos(addresses={"77": [LISTED_ADDRESS, {**LISTED_ADDRESS, "id": "6"}]})
-        with self.assertRaisesRegex(UserError, "Holder"):
-            self._sync({"address.city": "partner_id.city"}, cyclos)
+        self._sync({"address.city": "partner_id.city"}, cyclos, refused="Holder")
 
     def test_address_refused_after_the_user_is_sent_again_later(self):
         currency = self._currency({"name": "partner_id.name", "address.city": "partner_id.city"})
         wallet = self._wallet(currency, cyclos_id="77")
         cyclos = self._cyclos(refuse={"5"})
-        with patch(REQUEST_PATH, side_effect=cyclos):
-            wallet._cyclos_sync_user_fields_recording_errors()
+        def updating_fake(method, url, **kwargs):
+            result = cyclos(method, url, **kwargs)
+            if method == "put" and url.endswith("/users/77"):
+                cyclos.edit_data["77"] = {**json.loads(kwargs["data"]), "version": 2}
+            return result
+
+        with patch(REQUEST_PATH, side_effect=updating_fake):
+            before = self._preview_wallet(wallet)
+            plan = before.plan_id
+            before.preview_id.action_apply()
+            before = before.log_id
+            requests, lines, snapshot = before.requests, before.line_ids, before.values_snapshot
+            self.assertEqual((before.state, before.accepted_count), ("partial", 1))
+            with self.assertRaises(UserError):
+                plan.unlink()
+            self.assertIn("address refused", wallet.cyclos_user_sync_error)
+            self.assertFalse(wallet.cyclos_user_values_sent)
+            cyclos.refuse.clear()
+            duplicate = self._open_preview(plan)
+            retry = duplicate.entry_ids.ensure_one()
+            self.assertEqual((before.requests, before.line_ids, before.values_snapshot),
+                             (requests, lines, snapshot))
+            self.assertEqual(retry.requests[0]["entrypoint"], "/addresses/5")
+            duplicate.action_apply()
         self.assertEqual(len(cyclos.sent("put", "/users/77")), 1)
-        self.assertIn("address refused", wallet.cyclos_user_sync_error)
-        self.assertFalse(wallet.cyclos_user_values_sent)
+        self.assertEqual(retry.state, "applied")
 
     ## Position
 
-    def _sent_location(self, latitude, longitude):
+    def _sent_location(self, latitude, longitude, never_empty=True):
         cyclos = self._cyclos()
         self._sync(
             {
@@ -154,6 +183,7 @@ class TestCyclosUserAddress(CyclosUserFieldsCase):
                 "address.location.longitude": longitude,
             },
             cyclos,
+            never_empty=never_empty,
             partner_latitude=47.2184,
             partner_longitude=-1.5536,
         )
@@ -169,21 +199,20 @@ class TestCyclosUserAddress(CyclosUserFieldsCase):
         self.assertAlmostEqual(location["longitude"], -1.5536, places=6)
 
     def test_position_is_removed_when_both_coordinates_are_empty(self):
-        self.assertIsNone(self._sent_location('""', '""'))
+        self.assertIsNone(self._sent_location('""', '""', never_empty=False))
 
     def test_position_with_one_coordinate_is_refused(self):
-        with self.assertRaisesRegex(UserError, "address.location.longitude"):
-            self._sent_location("partner_id.partner_latitude", '""')
+        self._sync({"address.location.latitude": '"1"', "address.location.longitude": '""'},
+                   self._cyclos(), refused="address.location.longitude")
 
     def test_position_with_one_coordinate_mapped_is_refused(self):
         cyclos = self._cyclos()
-        with self.assertRaisesRegex(UserError, "address.location.longitude"):
-            self._sync({"address.location.latitude": '""'}, cyclos)
+        self._sync({"address.location.latitude": '""'}, cyclos, refused="address.location.longitude")
         self.assertFalse(cyclos.sent("put", "/addresses/5"))
 
     def test_position_that_is_not_a_number_is_refused(self):
-        with self.assertRaisesRegex(UserError, "Holder"):
-            self._sent_location('"north"', '"west"')
+        self._sync({"address.location.latitude": '"north"', "address.location.longitude": '"west"'},
+                   self._cyclos(), refused="Holder")
 
     def test_position_not_mapped_is_kept(self):
         cyclos = self._cyclos()

@@ -92,7 +92,7 @@ class FakeCyclosUsers:
             group = self.groups.get(user_id, MEMBERS)
             return MagicMock(text=json.dumps({"group": group, "status": "active"}))
         if "/addresses" in url:
-            return self._address_call(method.lower(), url)
+            return self._address_call(method.lower(), url, kwargs.get("data"))
         if url.endswith("/data-for-edit"):
             user_id = url.split("/users/")[1].split("/")[0]
             return MagicMock(
@@ -118,13 +118,24 @@ class FakeCyclosUsers:
         if method.lower() == "put":
             user_id = url.rsplit("/", 1)[1]
             if user_id in self.refuse:
-                raise ValueError("Cyclos serveur complained about:\n  - refused")
+                return cyclos_answer(url, 422, {"code": "validation", "generalErrors": ["refused"]})
+            user = json.loads(kwargs["data"])
+            previous = self.edit_data[user_id]
+            user["customValues"] = self._accepted(previous.get("customValues") or {}, user["customValues"])
+            self.edit_data[user_id] = self._accepted(previous, user)
             return MagicMock(text="")
         if method.lower() == "post" and url.endswith("/users"):
             return MagicMock(text=json.dumps(self.registration))
         return MagicMock(text="{}")
 
-    def _address_call(self, method, url):
+    def _accepted(self, previous, sent):
+        """Cyclos trims stored text, not the request captured in calls."""
+        return {**previous, **{
+            key: value.strip() if isinstance(value, str) else value
+            for key, value in sent.items()
+        }}
+
+    def _address_call(self, method, url, body):
         """Answer the calls on the addresses of Cyclos users."""
         parts = url.split("/api/", 1)[1].split("/")
         if parts[0] == "addresses":
@@ -137,7 +148,12 @@ class FakeCyclosUsers:
                 }
                 return MagicMock(text=json.dumps(data))
             if address_id in self.refuse:
-                raise ValueError("Cyclos serveur complained about:\n  - address refused")
+                return cyclos_answer(
+                    url, 422, {"code": "validation", "generalErrors": ["address refused"]}
+                )
+            self.address_edit[address_id] = self._accepted(
+                self.address_edit[address_id], json.loads(body)
+            )
             return MagicMock(text="")
         user_id = parts[0]
         if parts[-1] == "list-data":
@@ -146,7 +162,22 @@ class FakeCyclosUsers:
         if parts[-1] == "data-for-new":
             data = {"address": {"name": "Address 1"}, **self.address_configuration}
             return MagicMock(text=json.dumps(data))
-        return MagicMock(text=json.dumps("999"))
+        address_id = "999"
+        while address_id in self.address_edit:
+            address_id = str(int(address_id) + 1)
+        self.address_edit[address_id] = self._accepted({}, json.loads(body))
+        self.addresses.setdefault(user_id, []).append({"id": address_id, "defaultAddress": True})
+        return MagicMock(text=json.dumps(address_id))
+
+
+def cyclos_answer(url, status, body):
+    """Return a real HTTP answer of Cyclos, with ``status`` and the JSON
+    ``body``: Odoo handles it as it handles the answers of Cyclos."""
+    response = requests.Response()
+    response.status_code = status
+    response.url = url
+    response._content = json.dumps(body).encode()
+    return response
 
 
 def add_group_rule(currency, reference="members", name="Everyone", **values):

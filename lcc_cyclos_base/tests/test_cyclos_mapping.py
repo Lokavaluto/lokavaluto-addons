@@ -95,12 +95,13 @@ class TestCyclosMapping(CyclosUserFieldsCase):
                 partner._cyclos_add_user(currency)
             request.assert_not_called()
 
-    def test_only_elected_mapping_edits_recompute_wallets(self):
+    def test_only_running_plan_mapping_edits_recompute_wallets(self):
         currency = self._new_currency("watched")
         add_group_rule(currency)
         elected = self._mapping(currency, {"name": "city", "value": "partner_id.city"})
         other = self._mapping(currency, {"name": "city", "value": '"Elsewhere"'})
         currency.cyclos_user_mapping_id = elected
+        plan = self._definition(currency, automatic=True)
         wallet = self._wallet(currency, zip="44000")
         self.assertEqual(json.loads(wallet.cyclos_user_values), {"city": "Nantes"})
         self.env.flush_all()
@@ -111,6 +112,8 @@ class TestCyclosMapping(CyclosUserFieldsCase):
         elected.line_ids.value = "partner_id.zip"
         self.assertEqual(json.loads(wallet.cyclos_user_values), {"city": "44000"})
         currency.cyclos_user_mapping_id = other
+        self.assertEqual(json.loads(wallet.cyclos_user_values), {"city": "44000"})
+        plan.mapping_id = other
         self.assertEqual(json.loads(wallet.cyclos_user_values), {"city": "Still elsewhere"})
 
     def _run_mapping_migration(self, version):

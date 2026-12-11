@@ -166,8 +166,10 @@ class TestCyclosUserFieldsDefaults(CyclosUserFieldsCase):
             edit_data={"77": CYCLOS_USER}, requirements={"emailRequired": True}
         )
         with patch(REQUEST_PATH, side_effect=cyclos):
-            with self.assertRaisesRegex(UserError, "email"):
-                wallet.cyclos_sync_user_fields()
+            plan = self._definition(currency, never_empty=False)
+            entry = self._open_preview(plan).entry_ids
+        self.assertEqual(entry.state, "refused")
+        self.assertIn("email", entry.error)
         self.assertFalse(cyclos.sent("put", "/users/77"))
 
     def test_sync_keeps_required_fields_not_mapped(self):
@@ -177,7 +179,7 @@ class TestCyclosUserFieldsDefaults(CyclosUserFieldsCase):
             edit_data={"77": CYCLOS_USER}, requirements={"emailRequired": True}
         )
         with patch(REQUEST_PATH, side_effect=cyclos):
-            wallet.cyclos_sync_user_fields()
+            self._preview_wallet(wallet).preview_id.action_apply()
         self.assertEqual(cyclos.sent("put", "/users/77")[0]["email"], "e")
 
     def test_sync_refuses_to_create_an_incomplete_address(self):
@@ -185,8 +187,9 @@ class TestCyclosUserFieldsDefaults(CyclosUserFieldsCase):
         wallet = self._wallet(currency, cyclos_id="77")
         cyclos = FakeCyclosUsers(edit_data={"77": CYCLOS_USER})
         with patch(REQUEST_PATH, side_effect=cyclos):
-            with self.assertRaisesRegex(UserError, r"address\.addressLine1, address\.zip"):
-                wallet.cyclos_sync_user_fields()
+            entry = self._preview_wallet(wallet)
+        self.assertEqual(entry.state, "refused")
+        self.assertRegex(entry.error, r"address\.addressLine1, address\.zip")
         self.assertFalse(cyclos.sent("post", "/77/addresses"))
 
     ## Module update
@@ -203,6 +206,7 @@ class TestCyclosUserFieldsDefaults(CyclosUserFieldsCase):
 
     def test_update_adds_the_default_lines_not_mapped_yet(self):
         currency = self._currency({"name": "cyclos_login", "city": "partner_id.city"})
+        self._definition(currency, automatic=True)
         wallet = self._wallet(currency)
         wallet.cyclos_user_values_sent = wallet.cyclos_user_values
         self.env.flush_all()

@@ -48,24 +48,29 @@
                   </group>
                 </page>
                 <page name="cyclos_user_fields" string="Cyclos user fields">
-                  <p class="alert alert-warning" role="alert">
-                    Changing the selected mapping or its lines changes the fields of
-                    every Cyclos user of this currency whose computed values change:
-                    Odoo sends them within minutes.
-                  </p>
                   <group groups="base.group_user">
                     <field name="cyclos_user_mapping_id" options="{'no_create': True, 'no_open': True}" />
                   </group>
-                  <group>
+                  <field name="cyclos_sync_running" invisible="1" />
+                  <group attrs="{'invisible': [('cyclos_sync_running', '=', False)]}">
                     <field name="cyclos_user_paths" />
                   </group>
+                  <div class="alert alert-info o_cyclos_no_running_plan" role="status"
+                      attrs="{'invisible': [('cyclos_sync_running', '=', True)]}">
+                    No automatic plan is running for this currency: Odoo does not send any change to Cyclos by itself.
+                  </div>
                   <button name="%(action_cyclos_user_mapping)d" type="action"
                       string="Mappings" class="btn-secondary" groups="base.group_user"
                       context="{'search_default_currency_id': id, 'default_currency_id': id}"
                       attrs="{'invisible': [('id', '=', False)]}" />
-                  <button name="cyclos_sync_all_user_fields" type="object"
-                      string="Synchronize all Cyclos users" class="btn-secondary"
-                      confirm="Send the computed fields of every Cyclos user of this currency to Cyclos?"
+                  <button name="%(action_cyclos_user_sync_currency_plans)d" type="action"
+                      string="Plans" class="btn-secondary"
+                      groups="lcc_lokavaluto_app_connection.group_wallet_accounts_manager,base.group_system"
+                      attrs="{'invisible': [('id', '=', False)]}" />
+                  <button name="%(action_cyclos_user_sync_new)d" type="action"
+                      string="Create a plan" class="btn-secondary"
+                      groups="lcc_lokavaluto_app_connection.group_wallet_accounts_manager,base.group_system"
+                      context="{'default_currency_id': id}"
                       attrs="{'invisible': [('id', '=', False)]}" />
                 </page>
               </notebook>

@@ -241,7 +241,7 @@ class CyclosUserMapping(models.Model):
     _description = "Cyclos user mapping"
     _order = "name, id"
 
-    name = fields.Char(required=True)
+    name = fields.Char(required=True, help="Name used to recognize this mapping when choosing it on a plan or currency.")
     currency_id = fields.Many2one(
         "res.alt.currency", string="Currency", required=True, ondelete="cascade",
         domain=[("engine", "=", "cyclos")],
@@ -278,6 +278,11 @@ class CyclosUserMapping(models.Model):
             [("cyclos_user_mapping_id", "in", self.ids)]
         )
 
+    def _running_currencies(self):
+        return self.env["cyclos.user.sync"].sudo().search([
+            ("mapping_id", "in", self.ids), ("automatic", "=", True),
+        ]).currency_id
+
     def _cyclos_user_lines(self, group):
         lines = {}
         for line in self.line_ids.sorted(lambda line: (line.sequence, line.id)):
@@ -287,6 +292,10 @@ class CyclosUserMapping(models.Model):
                 continue
             lines[line.name] = line
         return self.env["res.alt.currency.cyclos.user.field"].concat(*lines.values())
+
+    def _cyclos_user_values(self, wallet, paths):
+        return {line.name: line._cyclos_text(wallet, paths)
+                for line in self._cyclos_user_lines(wallet.cyclos_group_id)}
 
     def unlink(self):
         ## Clear the election through the ORM so wallet dependencies are notified.
@@ -406,17 +415,17 @@ class CyclosUserField(models.Model):
     @api.model_create_multi
     def create(self, vals_list):
         lines = super().create(vals_list)
-        lines.mapping_id._electing_currencies()._cyclos_mapping_changed()
+        lines.mapping_id._running_currencies()._cyclos_mapping_changed()
         return lines
 
     def write(self, vals):
         mappings = self.mapping_id
         res = super().write(vals)
-        (mappings | self.mapping_id)._electing_currencies()._cyclos_mapping_changed()
+        (mappings | self.mapping_id)._running_currencies()._cyclos_mapping_changed()
         return res
 
     def unlink(self):
-        currencies = self.mapping_id._electing_currencies()
+        currencies = self.mapping_id._running_currencies()
         res = super().unlink()
         currencies._cyclos_mapping_changed()
         return res
