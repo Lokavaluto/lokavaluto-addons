@@ -17,3 +17,5 @@ from . import test_payment_request_recurrent_contract
 from . import test_payment_request_recurrent_contract_services
 from . import test_portal_requests_access
 from . import test_lcc_api_backend_required
+from . import test_res_alt_currency_reconversion_cron
+from . import test_res_alt_currency_debit_sync

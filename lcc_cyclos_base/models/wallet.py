@@ -1,13 +1,28 @@
 import json
 import logging
+import secrets
+from urllib.parse import urlencode
 
 import requests
 
-from odoo import api, fields, models
+from odoo import _, api, fields, models
+from odoo.exceptions import UserError
 
 from odoo.addons.lcc_lokavaluto_app_connection import tools
 
+from .res_partner import CYCLOS_LOGIN_PRINCIPAL_TYPE
+
 _logger = logging.getLogger(__name__)
+
+## Odoo route of the link e-mailed to set a new holder's Cyclos password.
+PASSWORD_SETUP_ROUTE = "/cyclos/set-password"
+PASSWORD_SETUP_TOKEN_BYTES = 32
+## Internal name of the Cyclos channel of its web interface.
+CYCLOS_WEB_CHANNEL = "main"
+## Internal route of a Cyclos content page, followed by its internal name.
+CYCLOS_CONTENT_PAGE_ROUTE = "page-content!page="
+## Status of a Cyclos password the holder chose themselves.
+CYCLOS_PASSWORD_CHOSEN_STATUS = "active"
 
 
 class ResPartnerBackend(models.Model):
@@ -23,7 +38,41 @@ class ResPartnerBackend(models.Model):
         groups="lcc_lokavaluto_app_connection.group_wallet_accounts_manager",
     )
     cyclos_id = fields.Char(string="Cyclos id", tracking=True)
+    cyclos_login = fields.Char(
+        string="Cyclos login",
+        help="Login of the Cyclos user of this wallet, as Cyclos returned "
+        "it at creation (Cyclos may generate it).",
+        tracking=True,
+    )
     cyclos_status = fields.Char(string="Cyclos Status", tracking=True)
+    cyclos_initial_password = fields.Char(
+        string="Cyclos temporary password",
+        help="Password Odoo gave the Cyclos user at creation, kept until "
+        "Cyclos reports that the holder chose their own.",
+        groups="base.group_system",
+        copy=False,
+    )
+    cyclos_password_setup_token = fields.Char(
+        string="Cyclos password setup token",
+        help="Secret part of the link of the last password setup e-mail.",
+        groups="base.group_system",
+        copy=False,
+        index=True,
+    )
+    cyclos_password_pending = fields.Boolean(
+        string="Cyclos password not chosen yet",
+        help="The holder has not chosen their Cyclos password yet: Odoo "
+        "still keeps the temporary password.",
+        copy=False,
+        tracking=True,
+    )
+
+    @api.model_create_multi
+    def create(self, vals_list):
+        for vals in vals_list:
+            if vals.get("cyclos_id"):
+                vals["ident"] = vals.get("cyclos_id")
+        return super(ResPartnerBackend, self).create(vals_list)
 
     def write(self, vals):
         if vals.get("cyclos_id"):
@@ -97,18 +146,19 @@ class ResPartnerBackend(models.Model):
                 else:
                     rec.status = ""
 
-    def _check_cyclos_status_change_access(self) -> None:
-        """Check the user may change the wallets' status.
+    def _check_cyclos_wallet_write_access(self) -> None:
+        """Check the user may write on the wallets.
 
-        The wallet form buttons call Cyclos as its administrator before
-        writing the new status on the wallet: the write access check of
-        that write would come too late, once Cyclos is already changed.
+        The wallet form buttons call Cyclos as its administrator, or
+        e-mail the holder, before writing on the wallet or without
+        writing on it: the write access check of a write would come too
+        late, once Cyclos is already changed or the e-mail sent.
         """
         self.check_access_rights("write")
         self.check_access_rule("write")
 
     def cyclos_validate_user(self) -> None:
-        self._check_cyclos_status_change_access()
+        self._check_cyclos_wallet_write_access()
         for record in self:
             if record.cyclos_status == "pending":
                 res = record.alt_currency_id._cyclos_rest_call(
@@ -126,7 +176,7 @@ class ResPartnerBackend(models.Model):
                     )
 
     def cyclos_activate_user(self) -> None:
-        self._check_cyclos_status_change_access()
+        self._check_cyclos_wallet_write_access()
         for record in self:
             if record.cyclos_status != "active":
                 data = {"status": "active", "comment": "Activated by Odoo"}
@@ -148,7 +198,7 @@ class ResPartnerBackend(models.Model):
                 )
 
     def cyclos_block_user(self) -> None:
-        self._check_cyclos_status_change_access()
+        self._check_cyclos_wallet_write_access()
         for record in self:
             if record.cyclos_status != "blocked":
                 data = {"status": "blocked", "comment": "Blocked by Odoo"}
@@ -170,7 +220,7 @@ class ResPartnerBackend(models.Model):
                 )
 
     def cyclos_disable_user(self) -> None:
-        self._check_cyclos_status_change_access()
+        self._check_cyclos_wallet_write_access()
         for record in self:
             if record.cyclos_status != "disabled":
                 data = {"status": "disabled", "comment": "Disabled by Odoo"}
@@ -191,9 +241,147 @@ class ResPartnerBackend(models.Model):
                     },
                 )
 
+    def cyclos_send_password_setup_email(self) -> None:
+        """E-mail the holder a new link to choose their Cyclos password.
+
+        The link replaces the one of any previous e-mail.
+        """
+        self._check_cyclos_wallet_write_access()
+        template = self.env.ref("lcc_cyclos_base.mail_template_cyclos_password_setup")
+        for record in self:
+            if not record.cyclos_password_pending:
+                raise UserError(
+                    _("The holder of %s already chose their Cyclos password.")
+                    % record.display_name
+                )
+            missing = [
+                label
+                for label, value in (
+                    (_("Cyclos login"), record.cyclos_login),
+                    (_("holder e-mail"), record.partner_id.email),
+                    (
+                        _("Cyclos web address"),
+                        record.alt_currency_id.cyclos_web_url,
+                    ),
+                )
+                if not value
+            ]
+            if missing:
+                raise UserError(
+                    _("Cannot send the password setup e-mail of %s: missing %s.")
+                    % (record.display_name, ", ".join(missing))
+                )
+            token = secrets.token_urlsafe(PASSWORD_SETUP_TOKEN_BYTES)
+            record.sudo().cyclos_password_setup_token = token
+            link = f"{record.get_base_url()}{PASSWORD_SETUP_ROUTE}/{token}"
+            template.with_context(cyclos_password_setup_link=link).send_mail(
+                record.id
+            )
+
+    @api.model
+    def _cyclos_wallet_by_setup_token(self, token):
+        """Return the wallet whose password setup link carries ``token``."""
+        if not token:
+            return self.browse()
+        wallets = self.sudo().search(
+            [("type", "=", "cyclos"), ("cyclos_password_setup_token", "=", token)]
+        )
+        if len(wallets) > 1:
+            raise UserError(_("Several wallets share a password setup link."))
+        return wallets
+
+    def _cyclos_password_setup_redirect(self) -> str:
+        """Return where the password setup link sends the holder.
+
+        While the holder has not chosen their password: the Cyclos web
+        interface, with a session Odoo opens with the temporary password,
+        where Cyclos asks for the new one, then shows the currency's
+        return page if set. Afterwards: the Cyclos web interface, at its
+        login page.
+        """
+        self.ensure_one()
+        web_url = self.alt_currency_id.cyclos_web_url.rstrip("/")
+        if not self.cyclos_password_pending or self._cyclos_check_password_chosen():
+            return f"{web_url}/"
+        password = self.sudo().cyclos_initial_password
+        if not password:
+            raise UserError(
+                _("Odoo no longer has the temporary Cyclos password of %s.")
+                % self.display_name
+            )
+        res = self.alt_currency_id._cyclos_rest_call(
+            "POST",
+            "/auth/session",
+            api_login=self.cyclos_login,
+            api_password=password,
+            headers={
+                "Channel": CYCLOS_WEB_CHANNEL,
+                "Principal-Type": CYCLOS_LOGIN_PRINCIPAL_TYPE,
+            },
+        )
+        query = {"sessionToken": json.loads(res.text)["sessionToken"]}
+        return_page = self.alt_currency_id.cyclos_password_setup_return_page
+        if return_page:
+            ## Cyclos opens this internal page once the password is chosen.
+            query["returnTo"] = f"{CYCLOS_CONTENT_PAGE_ROUTE}{return_page}"
+        return f"{web_url}/?{urlencode(query)}"
+
+    def _cyclos_check_password_chosen(self) -> bool:
+        """Forget the temporary password if Cyclos reports the holder's own.
+
+        Return whether the holder chose their password. Errors reaching
+        Cyclos are raised: the temporary password is then kept.
+        """
+        self.ensure_one()
+        res = self.alt_currency_id._cyclos_rest_call(
+            "GET",
+            f"/{self.cyclos_id}/passwords/{self.alt_currency_id.cyclos_password_type}",
+        )
+        if json.loads(res.text)["status"] != CYCLOS_PASSWORD_CHOSEN_STATUS:
+            return False
+        self.sudo().write(
+            {"cyclos_initial_password": False, "cyclos_password_pending": False}
+        )
+        return True
+
+    @api.model
+    def _cron_cyclos_check_password_setup(self) -> None:
+        """Forget the temporary passwords that holders have replaced."""
+        for wallet in self.sudo().search(
+            [("type", "=", "cyclos"), ("cyclos_password_pending", "=", True)]
+        ):
+            try:
+                wallet._cyclos_check_password_chosen()
+            except Exception:
+                _logger.exception(
+                    "Could not check the Cyclos password of wallet %s: "
+                    "its temporary password is kept.",
+                    wallet.id,
+                )
+
+    def cyclos_sync_user_fields(self) -> None:
+        """Send to Cyclos the fields of its user computed by the mapping of
+        the currency; the fields not mapped keep their Cyclos value."""
+        self._check_cyclos_wallet_write_access()
+        for record in self:
+            currency = record.alt_currency_id
+            values = currency._cyclos_user_values(record)
+            res = currency._cyclos_rest_call(
+                "GET", f"/users/{record.cyclos_id}/data-for-edit"
+            )
+            edit_data = json.loads(res.text)
+            currency._cyclos_check_editable(
+                values, edit_data["profileFieldActions"], record.display_name
+            )
+            user = edit_data["user"]
+            currency._cyclos_rest_call(
+                "PUT",
+                f"/users/{record.cyclos_id}",
+                data=currency._cyclos_user_payload(values, user),
+            )
+
     def _force_cyclos_password(self, password) -> None:
         for record in self:
-            # TODO: need to stock password type id from cyclos API and replace -4307382460900696903
             data = {
                 "newPassword": password,
                 "checkConfirmation": True,
@@ -205,7 +393,7 @@ class ResPartnerBackend(models.Model):
                     "POST",
                     "/{}/passwords/{}/change".format(
                         record.cyclos_id,
-                        "-4307382460900696903",
+                        record.alt_currency_id.cyclos_password_type,
                     ),
                     data=data,
                 )
@@ -266,7 +454,11 @@ class ResPartnerBackend(models.Model):
             "amount": amount,
             "description": f"Credited by {self.alt_currency_id.name}",
             "subject": self.cyclos_id,
-            "type": "debit.toPro" if self.partner_id.is_company else "debit.toUser",
+            "type": (
+                self.alt_currency_id.cyclos_credit_payment_type_pro
+                if self.partner_id.is_company
+                else self.alt_currency_id.cyclos_credit_payment_type_user
+            ),
         }
         _logger.debug(f"data: {data}")
         response = self.alt_currency_id._cyclos_rest_call(
@@ -294,7 +486,9 @@ class ResPartnerBackend(models.Model):
         if self.type != "cyclos":
             return res
         try:
-            res = self._cyclos_rest_call("GET", f"/{self.cyclos_id}/accounts")
+            res = self.alt_currency_id._cyclos_rest_call(
+                "GET", f"/{self.cyclos_id}/accounts"
+            )
             _logger.debug(f"res: {res}")
         except Exception as e:
             _logger.exception(tools.format_last_exception())

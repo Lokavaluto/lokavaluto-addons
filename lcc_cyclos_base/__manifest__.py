@@ -6,11 +6,12 @@
     "author": "Lokavaluto",
     "website": "https://lokavaluto.fr",
     "category": "Website",
-    "version": "16.0.1.2.1",
+    "version": "16.0.1.5.0",
     "licence": "AGPL-3",
     # any module necessary for this one to work correctly
     "depends": [
         "base",
+        "mail",
         "lcc_lokavaluto_app_connection",
         "lcc_members",
         "auth_oauth",
@@ -19,10 +20,13 @@
     "data": [
         "security/ir.model.access.csv",
         "wizards/create_cyclos_wallet_wizard.xml",
+        "views/cyclos_group_rule.xml",
         "views/res_alt_currency.xml",
         "views/res_partner_view.xml",
         "views/wallet.xml",
         "data/cyclos_data.xml",
+        "data/mail_template_cyclos_password_setup.xml",
+        "data/ir_cron_cyclos_password_setup.xml",
     ],
     "assets": {
         "web.assets_frontend": [

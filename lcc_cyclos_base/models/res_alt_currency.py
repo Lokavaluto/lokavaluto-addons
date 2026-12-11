@@ -8,7 +8,10 @@ import requests
 from requests.auth import HTTPBasicAuth
 from werkzeug.exceptions import NotFound
 
-from odoo import fields, models
+from odoo import _, fields, models
+from odoo.exceptions import UserError
+
+from .cyclos_user_field import CYCLOS_BASIC_USER_FIELDS
 
 _logger = logging.getLogger(__name__)
 
@@ -37,8 +40,96 @@ class AlternativeCurrency(models.Model):
         string="Login for cyclos server", groups="base.group_system"
     )
 
+    cyclos_server_principal_type = fields.Char(
+        string="Login type for cyclos server",
+        help="Value of the ``Principal-Type`` HTTP header sent with the login "
+        "on every request to Cyclos: internal name of the user "
+        "identification method the login belongs to (for instance "
+        "``username`` or ``email``, or ``*`` to try all methods). Leave "
+        "empty to use the default identification method of the Cyclos "
+        "``webServices`` channel.",
+        tracking=True,
+    )
+
     cyclos_server_password = fields.Char(
         string="Password for cyclos server", groups="base.group_system"
+    )
+
+    cyclos_credit_payment_type_user = fields.Char(
+        string="Cyclos payment type to credit a user wallet",
+        help="Internal name of the Cyclos payment type (``<system account "
+        "type>.<transfer type>``) used to credit the wallet of a "
+        "person.",
+        default="debit.toUser",
+        tracking=True,
+    )
+
+    cyclos_credit_payment_type_pro = fields.Char(
+        string="Cyclos payment type to credit a company wallet",
+        help="Internal name of the Cyclos payment type (``<system account "
+        "type>.<transfer type>``) used to credit the wallet of a "
+        "company.",
+        default="debit.toPro",
+        tracking=True,
+    )
+
+    cyclos_reconversion_account_type = fields.Char(
+        string="Cyclos reconversion account type",
+        help="Internal name of the Cyclos system account type receiving "
+        "the payments that wallets send for reconversion.",
+        default="debit",
+        tracking=True,
+    )
+
+    cyclos_password_type = fields.Char(
+        string="Cyclos password type of wallets",
+        help="Internal name or id of the Cyclos password type of wallet "
+        "users: Odoo gives it a temporary random value when it creates a "
+        "wallet user, and sets it when it forces the password of a wallet "
+        "user.",
+        default="-4307382460900696903",
+        tracking=True,
+    )
+
+    cyclos_web_url = fields.Char(
+        string="Cyclos web address",
+        help="Address of the Cyclos web interface (for instance "
+        "``https://cyclos.example.org``), where Odoo sends the holder of "
+        "a new wallet, already logged in, to choose their password.",
+        tracking=True,
+    )
+
+    cyclos_password_setup_return_page = fields.Char(
+        string="Cyclos page after the password is chosen",
+        help="Internal name of a Cyclos content page (menu entry of type "
+        "content page) that Cyclos shows once the holder of a new wallet "
+        "has chosen their password; its content can send them on to "
+        "Odoo. Leave empty to leave them on the Cyclos home page.",
+        tracking=True,
+    )
+
+    cyclos_group_rule_ids = fields.One2many(
+        "cyclos.group.rule",
+        "alt_currency_id",
+        string="Cyclos group rules",
+        help="Rules choosing the Cyclos group in which Odoo creates the user "
+        "of a new wallet: the first active rule, by priority, whose holder "
+        "domain matches the holder gives the group.",
+        ## Readable by the users who can read the rules: the currency stays
+        ## readable by all.
+        groups="lcc_lokavaluto_app_connection.group_wallet_accounts_manager,"
+        "base.group_system",
+    )
+
+    cyclos_user_field_ids = fields.One2many(
+        "res.alt.currency.cyclos.user.field",
+        "currency_id",
+        string="Fields of Cyclos users",
+        help="Fields of the Cyclos users of this currency that Odoo computes "
+        "from their wallet and sends to Cyclos.",
+        ## Readable by the users who can read the fields: the currency
+        ## stays readable by all.
+        groups="base.group_user",
     )
 
     cyclos_debit_wallet_partner = fields.Many2one(
@@ -62,6 +153,21 @@ class AlternativeCurrency(models.Model):
             self.get_cyclos_server_domain(),
         )
         return res
+
+    def cyclos_group_rule_for_partner(self, partner):
+        """Return the Cyclos group rule giving the group of ``partner``'s new
+        Cyclos user, or an empty recordset if no rule matches."""
+        self.ensure_one()
+        partner.ensure_one()
+        rules = (
+            self.env["cyclos.group.rule"]
+            .sudo()
+            .search([("alt_currency_id", "=", self.id)], order="sequence, id")
+        )
+        return next(
+            (rule for rule in rules if rule._matching_partners(partner)),
+            rules.browse(),
+        )
 
     def get_cyclos_server_domain(self):
         self.ensure_one()
@@ -92,11 +198,18 @@ class AlternativeCurrency(models.Model):
         data=None,
         api_login=False,
         api_password=False,
+        headers=None,
     ):
+        """Call the Cyclos REST API, as Odoo's account unless ``api_login``
+        and ``api_password`` are given; ``headers`` override the default
+        HTTP headers."""
         if data is None:
             data = {}
         self.ensure_one()
-        headers = {"Content-type": "application/json", "Accept": "text/plain"}
+        default_headers = {"Content-type": "application/json", "Accept": "text/plain"}
+        if self.cyclos_server_principal_type:
+            default_headers["Principal-Type"] = self.cyclos_server_principal_type
+        headers = {**default_headers, **(headers or {})}
         requests.packages.urllib3.disable_warnings()
         ## Every user's Cyclos calls (login, top-up...) run as the
         ## administrator, whose credentials users cannot read.
@@ -138,6 +251,109 @@ class AlternativeCurrency(models.Model):
             raise
         return res
 
+    def _cyclos_user_values_and_paths(self, wallet):
+        """Return the Cyclos user fields computed for ``wallet``, and the
+        paths, from the wallet, of the fields read to compute them."""
+        self.ensure_one()
+        paths = set()
+        values = {
+            line.name: line._cyclos_text(wallet, paths)
+            for line in self.cyclos_user_field_ids
+        }
+        ## A path leading to a longer one is implied by it.
+        paths = {
+            path
+            for path in paths
+            if not any(other.startswith(path + ".") for other in paths)
+        }
+        return values, paths
+
+    def _cyclos_user_values(self, wallet):
+        """Return the Cyclos user fields computed for ``wallet``."""
+        return self._cyclos_user_values_and_paths(wallet)[0]
+
+    def _cyclos_user_payload(self, values, user):
+        """Return the Cyclos ``user`` object with ``values`` applied.
+
+        Basic fields (name, login, e-mail) are keys of the user; the others
+        are its custom fields.
+        """
+        custom = {k: v for k, v in values.items() if k not in CYCLOS_BASIC_USER_FIELDS}
+        basic = {k: v for k, v in values.items() if k in CYCLOS_BASIC_USER_FIELDS}
+        return {
+            **user,
+            **basic,
+            "customValues": {**user.get("customValues", {}), **custom},
+        }
+
+    def _cyclos_check_editable(self, values, field_actions, holder):
+        """Refuse ``values`` holding fields Cyclos does not let Odoo set.
+
+        Cyclos silently ignores such fields: ``field_actions`` is the
+        ``profileFieldActions`` of its ``data-for-new`` or ``data-for-edit``
+        answer.
+        """
+        refused = sorted(
+            name
+            for name in values
+            if not field_actions.get(name, {}).get("edit")
+        )
+        if refused:
+            raise UserError(
+                _(
+                    "Cyclos does not let Odoo set the fields %(fields)s of "
+                    "the user of %(holder)s: remove them from the Cyclos user "
+                    "fields of %(currency)s, or give Odoo's Cyclos account the "
+                    "right to edit them."
+                )
+                % {
+                    "fields": ", ".join(refused),
+                    "holder": holder,
+                    "currency": self.display_name,
+                }
+            )
+
+    def cyclos_sync_all_user_fields(self):
+        """Send the computed fields of every Cyclos user of the currency.
+
+        A wallet whose update fails gets the error in its history; the
+        others are still updated.
+        """
+        self.ensure_one()
+        ## A currency form button calling Cyclos as its administrator for
+        ## every wallet: only the users who may change the currency.
+        self.check_access_rights("write")
+        self.check_access_rule("write")
+        wallets = self.env["res.partner.backend"].search(
+            [
+                ("alt_currency_id", "=", self.id),
+                ("type", "=", "cyclos"),
+                ("cyclos_id", "!=", False),
+            ]
+        )
+        failed = self.env["res.partner.backend"]
+        for wallet in wallets:
+            try:
+                with self.env.cr.savepoint():
+                    wallet.cyclos_sync_user_fields()
+            except Exception as e:
+                _logger.warning("Cyclos user fields of %s not sent: %s", wallet, e)
+                failed |= wallet
+                wallet.message_post(
+                    body=_("The Cyclos user fields could not be sent: %s") % e
+                )
+        return {
+            "type": "ir.actions.client",
+            "tag": "display_notification",
+            "params": {
+                "title": _("Cyclos user fields"),
+                "message": _("%(done)s users updated, %(failed)s failed.")
+                % {"done": len(wallets - failed), "failed": len(failed)},
+                "type": "warning" if failed else "success",
+                "sticky": bool(failed),
+            },
+        }
+
     def build_cyclos_error_message(self, e):
         json_error = e.response.json()
         msg = ""
@@ -161,7 +377,8 @@ class AlternativeCurrency(models.Model):
         A list of transactions (dictionary) is expected, with the
         following data:
 
-        - sender: the Odoo name of the wallet concerned by the debit request,
+        - wallet_uri: the uri of the wallet that sent the debit transaction
+          (``<currency uri>/wallet/<wallet ident>``),
         - amount: the amount debited from the wallet,
         - transaction_id: the transaction ID in the digital currency backend
         - transaction_date: the timestamp of the transaction.
@@ -211,7 +428,8 @@ class AlternativeCurrency(models.Model):
 
         # Set all the search criteria in the REST request entrypoint
         entrypoint = (
-            f"/transactions?{period_range}&orderBy=dateAsc&toAccountTypes=debit"
+            f"/transactions?{period_range}&orderBy=dateAsc"
+            f"&toAccountTypes={quote(self.cyclos_reconversion_account_type, safe='')}"
         )
 
         # Get the transactions from Cyclos
@@ -233,7 +451,7 @@ class AlternativeCurrency(models.Model):
                     msg,
                 )
             yield {
-                "sender": "cyclos:{}".format(tx["from"]["user"]["id"]),
+                "wallet_uri": f"{self.uri}/wallet/{tx['from']['user']['id']}",
                 "amount": float(tx["amount"]),
                 "transaction_id": tx["id"],
                 "backend_ident": backend_ident,
