@@ -266,7 +266,7 @@ class TestCyclosImport(CyclosUserFieldsCase):
         self.assertEqual(plan.entry_ids.line_ids.name, "city")
         self.assertIn("other", plan.import_notes)
 
-    def test_bulk_notification_counts_configured_lines(self):
+    def test_bulk_preview_opens_plan_with_skipped_mappings(self):
         currency = self._currency({"city": "partner_id.city", "other": "partner_id.city",
                                    "constant": '"text"'})
         self._wallet(currency, cyclos_id="11")
@@ -274,10 +274,14 @@ class TestCyclosImport(CyclosUserFieldsCase):
         with patch(REQUEST_PATH) as http:
             result = currency.with_context(lang="en_US").cyclos_preview_import_all()
         http.assert_not_called()
-        self.assertIn("1 importable, 1 export-only, 1 duplicate", result["params"]["message"])
         plan = self.env["cyclos.user.sync"].search([("currency_id", "=", currency.id)])
-        self.assertIn("constant", plan.import_notes)
-        self.assertIn("other", plan.import_notes)
+        self.assertEqual(result["type"], "ir.actions.act_window")
+        self.assertEqual(result["res_id"], plan.id)
+        self.assertEqual(plan.total_count, 2)
+        self.assertEqual(
+            {note.split(" → ")[0] for note in plan.import_notes.splitlines()},
+            {"constant", "other"},
+        )
 
     def test_keep_does_not_empty_field(self):
         wallet = self._city_wallet()

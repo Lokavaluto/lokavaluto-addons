@@ -384,9 +384,8 @@ class TestCyclosSyncPlan(CyclosUserFieldsCase):
                 excluded.cyclos_sync_user_fields()
             request.assert_not_called()
             self.assertEqual(plans.search([]), before)
-            notification = currency.with_context(lang="en_US").cyclos_sync_all_user_fields()
-            self.assertIn("1 of 2", notification["params"]["message"])
-            plan = (plans.search([]) - before).ensure_one()
+            plan = self._plan(currency, "cyclos_sync_all_user_fields")
+            self.assertEqual(plan.total_count, 1)
             self.assertEqual(plan.entry_ids.wallet_id, allowed)
             currency.cyclos_user_sync_domain = "[('cyclos_id', '=', '88')]"
             request.reset_mock()
@@ -505,9 +504,11 @@ class TestCyclosSyncPlan(CyclosUserFieldsCase):
         """Return the one plan created by the preview button."""
         plans = self.env["cyclos.user.sync"]
         before = plans.search([])
-        notification = getattr(record, button)()
-        self.assertEqual(notification["tag"], "display_notification")
-        return (plans.search([]) - before).ensure_one()
+        action = getattr(record, button)()
+        plan = (plans.search([]) - before).ensure_one()
+        self.assertEqual(action["type"], "ir.actions.act_window")
+        self.assertEqual(action["res_id"], plan.id)
+        return plan
 
     def _writes(self, cyclos):
         """Return recorded writes in the same format as a plan entry."""

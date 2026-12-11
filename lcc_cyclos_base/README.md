@@ -153,17 +153,24 @@ Cyclos value.
   wallet whose group Odoo does not know yet gets the lines for all
   groups until Odoo reads its group.
 - The result is sent as text: an empty field gives an empty value (which
-  empties the Cyclos field), booleans give ``true`` / ``false``, dates
-  their ISO form. A Cyclos field that is not listed is left as it is.
+  empties the Cyclos field only when ``Never empty fields in Cyclos`` is
+  off), booleans give ``true`` / ``false``, dates their ISO form. A
+  Cyclos field that is not listed is left as it is.
 
-**Preview synchronization to Cyclos** on a wallet and **Preview
-synchronization of all Cyclos users** on a currency create a manual plan
-and report how many eligible wallets it covers out of the existing Cyclos
-wallets. Neither button sends changes. Odoo
-builds a single-wallet plan immediately; the existing scheduled action
-builds larger plans in batches. The plan records built, applied and total
-entry counts. Plan records and the apply and rebuild methods are available
-in Odoo's model API; this version has no plan screens or Apply button.
+**Create plan Odoo → Cyclos**, on a wallet for that wallet and on a currency
+for all its wallets in scope, creates and opens a manual plan for the
+eligible wallets. Neither button sends changes. Odoo builds a
+single-wallet plan immediately; the scheduled action builds larger plans in
+batches.
+
+Open saved plans from **Digital currencies → Configuration → Cyclos
+synchronization plans**, or with the **Plans** button of the currency's
+**Cyclos user fields** tab or of a wallet. The screens are read-only.
+Inspect the **Users** and **Field changes** tabs before choosing **Apply**,
+which sends or queues the ready entries to the destination shown. **Rebuild**
+compares fresh values without sending changes. **Delete** removes only plans
+without protected attempts. The user summary classifies each wallet by its
+latest attempt; the field and entry totals include retained attempts.
 
 Building uses GET requests only. Each entry stores the wallet's computed
 values, the exact ordered write requests, and one line per changed mapped
@@ -312,12 +319,13 @@ On a Cyclos instance whose address configuration does not use
 
 Use a manual import to populate Odoo from an existing Cyclos installation
 with **Automatic synchronization** off. Odoo refuses both building and applying
-an import while it is on. **Preview import from Cyclos** builds a plan for
-one existing wallet. **Preview import of all Cyclos users** queues a plan for
-the currency's existing wallets in scope. The bulk notification counts
-configured mapping lines across all groups; each entry records its own
-differences and the reasons for any skipped lines as it is built. No contacts
-or wallets are created or deleted.
+an import while it is on. **Create plan Cyclos → Odoo** builds a plan for
+one existing wallet when used on that wallet, and queues a plan for the
+currency's existing wallets in scope when used on the currency's **Cyclos
+user fields** tab. Both buttons open the plan, whose
+notes list skipped mapping lines and why. Each entry records its own
+differences and skipped mappings as it is built. No contacts or wallets are
+created or deleted.
 
 Imports use the same mapping table as exports. A line can be reversed if
 its value is a plain writable, stored scalar field of the wallet or its own

@@ -1,5 +1,6 @@
 import json
 import threading
+from collections import Counter
 from datetime import timezone
 from hashlib import sha256
 from uuid import uuid4
@@ -89,9 +90,27 @@ class CyclosUserSync(models.Model):
          "Only exports to Cyclos can be automatic."),
     ]
     entry_ids = fields.One2many("cyclos.user.sync.entry", "plan_id", string="Entries")
-    total_count = fields.Integer("Total entries", compute="_compute_progress")
-    built_count = fields.Integer("Built entries", compute="_compute_progress")
-    applied_count = fields.Integer("Applied entries", compute="_compute_progress")
+    line_ids = fields.One2many("cyclos.user.sync.line", "plan_id", string="Field changes")
+    total_count = fields.Integer("Total entries", compute="_compute_progress", store=True)
+    built_count = fields.Integer("Built entries", compute="_compute_progress", store=True)
+    applied_count = fields.Integer("Applied entries", compute="_compute_progress", store=True)
+    changed_user_count = fields.Integer("Users with changes", compute="_compute_summary")
+    unchanged_user_count = fields.Integer("Users unchanged", compute="_compute_summary")
+    fill_count = fields.Integer("Fields to fill", compute="_compute_summary")
+    replace_count = fields.Integer("Fields to replace", compute="_compute_summary")
+    empty_count = fields.Integer("Fields to empty", compute="_compute_summary")
+    keep_count = fields.Integer("Fields kept", compute="_compute_summary")
+    refused_count = fields.Integer("Refused entries", compute="_compute_summary")
+    stale_count = fields.Integer("Stale entries", compute="_compute_summary")
+    failed_count = fields.Integer("Failed entries", compute="_compute_summary")
+    partial_count = fields.Integer("Partially applied entries", compute="_compute_summary")
+    uncertain_count = fields.Integer("Uncertain entries", compute="_compute_summary")
+    can_apply = fields.Boolean("Can apply", compute="_compute_available_actions")
+    can_rebuild = fields.Boolean("Can rebuild", compute="_compute_available_actions")
+    can_delete = fields.Boolean("Can delete", compute="_compute_available_actions")
+
+    def name_get(self):
+        return [(plan.id, _("Plan #%s") % plan.id) for plan in self]
 
     @api.depends("entry_ids.state")
     def _compute_progress(self):
@@ -101,6 +120,69 @@ class CyclosUserSync(models.Model):
             plan.total_count = len(states)
             plan.built_count = len(states) - states.count("pending")
             plan.applied_count = states.count("applied")
+
+    @api.depends("entry_ids.state", "entry_ids.wallet_id", "entry_ids.line_ids.action")
+    def _compute_summary(self):
+        """Count visible lines and attempts, and classify users by their latest attempt."""
+        for plan in self:
+            states = Counter(plan.entry_ids.mapped("state"))
+            actions = Counter(plan.entry_ids.line_ids.mapped("action"))
+            latest = {entry.wallet_id.id: entry for entry in plan.entry_ids.sorted("id")
+                      if entry.wallet_id}
+            plan.changed_user_count = sum(bool(entry.change_count) for entry in latest.values())
+            plan.unchanged_user_count = sum(
+                not entry.change_count and entry.state in ("ready", "queued", "sending", "applied")
+                for entry in latest.values()
+            )
+            for action in ("fill", "replace", "empty", "keep"):
+                plan[f"{action}_count"] = actions[action]
+            for state in ("refused", "stale", "failed", "partial", "uncertain"):
+                plan[f"{state}_count"] = states[state]
+
+    @api.depends_context("uid", "company")
+    @api.depends(
+        "origin", "direction", "currency_id.cyclos_user_sync_auto", "total_count",
+        "entry_ids.wallet_id", "entry_ids.state", "entry_ids.requests",
+        "entry_ids.accepted_count", "entry_ids.written_count",
+    )
+    def _compute_available_actions(self):
+        """Offer usable buttons without locking records or running the workflow."""
+        Entry = self.env["cyclos.user.sync.entry"]
+        for plan in self:
+            plan.can_apply = plan.can_rebuild = plan.can_delete = False
+            entries = plan.entry_ids
+            if len(entries) != plan.total_count:
+                continue
+            wallets = entries.wallet_id
+            single = len(wallets) == 1 and all(entry.wallet_id for entry in entries)
+            try:
+                if single:
+                    wallets._check_cyclos_wallet_write_access()
+                else:
+                    plan.currency_id.check_access_rights("write")
+                    plan.currency_id.check_access_rule("write")
+            except AccessError:
+                continue
+            states = set(entries.mapped("state"))
+            plan.can_delete = not any(entry._is_frozen() for entry in entries)
+            auto = plan.currency_id.cyclos_user_sync_auto
+            if (plan.origin == "automatic" and not auto) or (plan.direction == "import" and auto):
+                continue
+            plan.can_apply = "ready" in states and "pending" not in states
+            if not wallets or states & {"queued", "sending"}:
+                continue
+            if plan.origin == "manual":
+                plan.can_rebuild = True
+                continue
+            latest = {entry.wallet_id.id: entry.id for entry in entries.sorted("id")
+                      if entry.wallet_id}
+            reserved = Entry.search([
+                ("plan_id.origin", "=", "automatic"),
+                ("state", "in", ACTIVE_AUTOMATIC_STATES),
+                ("wallet_id", "in", wallets.ids),
+                ("id", "not in", list(latest.values())),
+            ]).wallet_id
+            plan.can_rebuild = bool(wallets - reserved)
 
     @api.model
     def _new_plan(self, currency, wallets, origin, direction="export", notes=""):
@@ -121,37 +203,36 @@ class CyclosUserSync(models.Model):
 
     @api.model
     def _preview(self, currency, wallets, single=False, direction="export"):
-        """Build or queue a manual plan and return its creation notification."""
+        """Build or queue a manual plan and open it for review."""
         wallets._check_cyclos_wallet_write_access()
         if any(wallet.type != "cyclos" or not wallet.cyclos_id for wallet in wallets):
             raise UserError(_("Only existing Cyclos users can be synchronized."))
-        total = len(wallets)
         wallets = wallets.filtered_domain(currency._cyclos_sync_scope())
         if single and not wallets:
             raise UserError(_("This wallet is outside the Cyclos synchronization scope."))
-        message = False
         if wallets:
             notes = ""
             if direction == "import":
-                message, notes = self._import_notification(currency, None)
+                _message, notes = self._import_notification(currency, None)
             plan = self._new_plan(currency, wallets, "manual", direction, notes)
             if len(wallets) == 1:
                 plan.entry_ids._build()
-                if direction == "import":
-                    message, _single_notes = self._import_notification(currency, wallets)
             else:
                 self.env.ref(CYCLOS_USER_SYNC_CRON)._trigger()
+            return {
+                "type": "ir.actions.act_window",
+                "name": plan.display_name,
+                "res_model": plan._name,
+                "res_id": plan.id,
+                "views": [(self.env.ref("lcc_cyclos_base.cyclos_user_sync_view_form").id, "form")],
+            }
         return {
             "type": "ir.actions.client",
             "tag": "display_notification",
             "params": {
                 "title": _("Cyclos user synchronization"),
-                "message": message or (
-                    _("Synchronization plan created for %(count)s of %(total)s user(s).")
-                    % {"count": len(wallets), "total": total}
-                    if wallets else _("No existing Cyclos wallet matches the scope.")
-                ),
-                "type": "success" if wallets else "warning",
+                "message": _("No existing Cyclos wallet matches the scope."),
+                "type": "warning",
             },
         }
 
@@ -284,7 +365,12 @@ class CyclosUserSync(models.Model):
         self._checked_action()
         if any(entry._is_frozen() for entry in self.entry_ids):
             raise UserError(_("An applied synchronization plan cannot be deleted."))
-        return self._workflow().unlink()
+        deleted = self._workflow().unlink()
+        if self.env.context.get("cyclos_sync_return_to_list"):
+            return self.env["ir.actions.actions"]._for_xml_id(
+                "lcc_cyclos_base.action_cyclos_user_sync"
+            )
+        return deleted
 
     @api.model
     def _process_queue(self, batch):
@@ -459,6 +545,10 @@ class CyclosUserSyncEntry(models.Model):
     odoo_writes = fields.Json("Stored Odoo field changes")
     import_notes = fields.Text("Mappings skipped for this wallet")
     written_count = fields.Integer("Odoo fields written")
+    direction = fields.Selection(related="plan_id.direction")
+    change_count = fields.Integer("Changes", compute="_compute_change_count", store=True)
+    requests_text = fields.Text("Stored requests", compute="_compute_payload_text")
+    odoo_writes_text = fields.Text("Stored Odoo field changes", compute="_compute_payload_text")
     error = fields.Text("Error")
     line_ids = fields.One2many(
         "cyclos.user.sync.line", "entry_id", string="Field changes"
@@ -471,6 +561,25 @@ class CyclosUserSyncEntry(models.Model):
         odoo_writes=False, import_notes=False, written_count=0,
         error=False, line_ids=[],
     )
+
+    @api.depends("line_ids.action")
+    def _compute_change_count(self):
+        for entry in self:
+            entry.change_count = sum(line.action != "keep" for line in entry.line_ids)
+
+    @api.depends("requests", "odoo_writes")
+    def _compute_payload_text(self):
+        """Render the saved payloads without changing what Apply will replay."""
+        for entry in self:
+            entry.requests_text = "\n\n".join(
+                f"{request['method']} {request['entrypoint']}\n"
+                + json.dumps(request["data"], ensure_ascii=False, indent=2)
+                for request in entry._request_data()
+            )
+            entry.odoo_writes_text = (
+                json.dumps(entry.odoo_writes, ensure_ascii=False, indent=2)
+                if entry.odoo_writes else False
+            )
 
     def _queue_as_actor(self, operation, **kwargs):
         """Run imports under the requester's rights; record any access refusal."""
@@ -934,6 +1043,10 @@ class CyclosUserSyncLine(models.Model):
     entry_id = fields.Many2one(
         "cyclos.user.sync.entry", required=True, index=True, ondelete="cascade"
     )
+    plan_id = fields.Many2one(related="entry_id.plan_id", store=True, index=True)
+    holder_id = fields.Many2one(related="entry_id.holder_id", store=True)
+    group_id = fields.Many2one(related="entry_id.group_id", store=True)
+    entry_state = fields.Selection(string="Entry state", related="entry_id.state", store=True)
     name = fields.Char("Cyclos field", required=True)
     cyclos_value = fields.Text("Cyclos value")
     odoo_value = fields.Text("Odoo value")

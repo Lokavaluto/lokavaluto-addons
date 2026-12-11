@@ -50,8 +50,8 @@
                 <page name="cyclos_user_fields" string="Cyclos user fields">
                   <p class="text-muted">
                     Fields of the Cyclos users of this currency, computed by Odoo
-                    from their wallet: sent when the Cyclos user is created, then
-                    each time they change. <b>Cyclos field</b>: <code>name</code>,
+                    from their wallet: sent when the Cyclos user is created and reviewed
+                    in synchronization plans for existing users. <b>Cyclos field</b>: <code>name</code>,
                     <code>username</code>, <code>email</code> or the internal name
                     of a custom field. <b>Value</b>: the name of a field of the
                     wallet (<code>cyclos_login</code>), or a Python expression where
@@ -59,13 +59,13 @@
                     wallet (<code>partner_id.city</code>,
                     <code>partner_id.create_date.date()</code>); a value starting
                     with <code>=</code> is always an expression. Only fields can be
-                    read. An empty value empties the Cyclos field; a Cyclos field
+                    read. An empty value empties the Cyclos field only when
+                    <b>Never empty fields in Cyclos</b> is off; a Cyclos field
                     not listed here is left as it is.
                   </p>
                   <p class="alert alert-warning" role="alert">
-                    Changing these lines changes the fields of every Cyclos user
-                    of this currency whose computed values change: Odoo sends them
-                    within minutes.
+                    Changing these mappings recalculates the values for this currency.
+                    Odoo sends changes automatically only when automatic synchronization is enabled.
                   </p>
                   <field name="cyclos_user_field_ids" nolabel="1">
                     <tree editable="bottom">
@@ -85,10 +85,14 @@
                     <field name="cyclos_user_sync_never_empty" />
                   </group>
                   <button name="cyclos_sync_all_user_fields" type="object"
-                      string="Preview synchronization of all Cyclos users" class="btn-secondary"
+                      string="Create plan Odoo → Cyclos" class="btn-secondary"
                       attrs="{'invisible': [('id', '=', False)]}" />
                   <button name="cyclos_preview_import_all" type="object"
-                      string="Preview import of all Cyclos users" class="btn-secondary"
+                      string="Create plan Cyclos → Odoo" class="btn-secondary"
+                      attrs="{'invisible': [('id', '=', False)]}" />
+                  <button name="%(action_cyclos_user_sync_currency_plans)d" type="action"
+                      string="Plans" class="btn-secondary"
+                      groups="lcc_lokavaluto_app_connection.group_wallet_accounts_manager,base.group_system"
                       attrs="{'invisible': [('id', '=', False)]}" />
                 </page>
               </notebook>

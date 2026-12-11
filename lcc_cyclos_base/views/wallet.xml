@@ -7,6 +7,20 @@
         <field name="inherit_id" ref="lcc_lokavaluto_app_connection.wallet_form_view" />
         <field name="priority">0</field>
         <field name="arch" type="xml">
+            <xpath expr="//header" position="inside">
+                <button name="cyclos_sync_user_fields" type="object"
+                    string="Create plan Odoo → Cyclos"
+                    groups="lcc_lokavaluto_app_connection.group_wallet_accounts_manager,base.group_system"
+                    attrs="{'invisible': ['|',('type','!=','cyclos'),('cyclos_id','=',False)]}" />
+                <button name="cyclos_preview_import" type="object"
+                    string="Create plan Cyclos → Odoo"
+                    groups="lcc_lokavaluto_app_connection.group_wallet_accounts_manager,base.group_system"
+                    attrs="{'invisible': ['|',('type','!=','cyclos'),('cyclos_id','=',False)]}" />
+                <button name="%(action_cyclos_user_sync_wallet_entries)d" type="action"
+                    string="Plans"
+                    groups="lcc_lokavaluto_app_connection.group_wallet_accounts_manager,base.group_system"
+                    attrs="{'invisible': ['|',('type','!=','cyclos'),('id','=',False)]}" />
+            </xpath>
             <xpath expr="//group[@name='general_info']" position="after">
                 <group name="cyclos_specific" string="Cyclos specific"
                     attrs="{'invisible': [('type','!=','cyclos')]}">
@@ -40,12 +54,6 @@
                     <button name="cyclos_disable_user" type="object" string="Disable Cyclos Wallet"
                         class="oe_highlight"
                         attrs="{'invisible': ['|',('type','!=','cyclos'),('cyclos_status','=','disabled')]}" />
-                    <button name="cyclos_sync_user_fields" type="object"
-                        string="Preview synchronization to Cyclos"
-                        attrs="{'invisible': ['|',('type','!=','cyclos'),('cyclos_id','=',False)]}" />
-                    <button name="cyclos_preview_import" type="object"
-                        string="Preview import from Cyclos"
-                        attrs="{'invisible': ['|',('type','!=','cyclos'),('cyclos_id','=',False)]}" />
                     <button name="cyclos_send_password_setup_email" type="object"
                         string="Send password setup e-mail"
                         attrs="{'invisible': ['|',('type','!=','cyclos'),('cyclos_password_pending','=',False)]}" />
