@@ -25,7 +25,8 @@ class TestCyclosPlanCreation(CyclosUserFieldsCase):
         with patch(REQUEST_PATH) as http:
             form = Form(self.Plan)
             self.assertFalse(form.currency_id or form.mapping_id or form.automatic or form.drain)
-            self.assertEqual((form.wallet_domain, form.wallet_limit, form.sequence), ("[]", 50, 10))
+            self.assertEqual((form.direction, form.wallet_domain, form.wallet_limit, form.sequence),
+                             ("export", "[]", 50, 10))
             self.assertTrue(form.never_empty)
             form.name = "Export"
             with self.assertRaises(AssertionError):
@@ -37,31 +38,36 @@ class TestCyclosPlanCreation(CyclosUserFieldsCase):
             form.name = False
             with self.assertRaises(AssertionError):
                 form.save()
-            form.name = "Export preview"
+            form.name = "Import preview"
+            form.automatic = True
+            form.direction = "import"
+            self.assertFalse(form.automatic)
             form.mapping_id = second.cyclos_user_mapping_id.copy()
             form.wallet_domain = "[('id', '=', False)]"
             form.never_empty = False
             form.wallet_limit = 9
             plan = form.save()
             self.assertFalse(plan.entry_ids or plan.automatic or plan.never_empty)
-            self.assertEqual((plan.wallet_limit, plan.mapping_id), (9, form.mapping_id))
+            self.assertEqual((plan.direction, plan.wallet_limit, plan.mapping_id), ("import", 9, form.mapping_id))
             self.assertEqual(plan.wallet_domain, form.wallet_domain)
             saved = Form(plan)
             with self.assertRaises(AssertionError):
                 saved.currency_id = first
+            with self.assertRaises(AssertionError):
+                saved.direction = "export"
             http.assert_not_called()
 
-    def _check_imposed(self, context, currency, domain="[]"):
+    def _check_imposed(self, context, currency, domain="[]", direction="export"):
         model = self.Plan.with_context(context)
         form = Form(model)
         self.assertEqual(form.currency_id, currency)
         self.assertEqual(form.mapping_id, currency.cyclos_user_mapping_id)
-        self.assertEqual(form.wallet_domain, domain)
+        self.assertEqual((form.wallet_domain, form.direction), (domain, direction))
         with self.assertRaises(AssertionError):
             form.currency_id = False
         form.name = "From selection"
         plan = form.save()
-        self.assertEqual((plan.currency_id, plan.wallet_domain), (currency, domain))
+        self.assertEqual((plan.currency_id, plan.direction, plan.wallet_domain), (currency, direction, domain))
 
     def test_currency_button_and_currency_list_impose_currency(self):
         currency = self._currency()
@@ -76,13 +82,14 @@ class TestCyclosPlanCreation(CyclosUserFieldsCase):
             self._check_imposed(safe_eval(listing.context, {"active_id": currency.id}), currency)
         http.assert_not_called()
 
-    def test_wallet_button_imposes_currency(self):
+    def test_wallet_buttons_impose_currency_and_prefill_direction(self):
         wallet = self._wallet(self._currency())
-        with patch(REQUEST_PATH) as http:
-            action = wallet.cyclos_sync_user_fields()
-            self.assertEqual(action["res_model"], self.Plan._name)
-            self._check_imposed(action["context"], wallet.alt_currency_id, repr([("id", "=", wallet.id)]))
-            http.assert_not_called()
+        for direction, button in (("export", wallet.cyclos_sync_user_fields), ("import", wallet.cyclos_preview_import)):
+            with self.subTest(direction=direction), patch(REQUEST_PATH) as http:
+                action = button()
+                self.assertEqual(action["res_model"], self.Plan._name)
+                self._check_imposed(action["context"], wallet.alt_currency_id, repr([("id", "=", wallet.id)]), direction)
+                http.assert_not_called()
 
     def test_wallet_list_action_validates_and_prefills_selection(self):
         action = self.env.ref("lcc_cyclos_base.action_cyclos_user_sync_wallets")
@@ -123,7 +130,7 @@ class TestCyclosPlanCreation(CyclosUserFieldsCase):
             plan = model.with_context(default_entry_ids=[(0, 0, {"state": "failed"})]).create(values)
             self.assertFalse(plan.entry_ids)
             self.assertEqual(plan.mapping_id, currency.cyclos_user_mapping_id)
-            for override in ({"currency_id": currency.id}, {"entry_ids": []}):
+            for override in ({"currency_id": currency.id}, {"direction": "import"}, {"entry_ids": []}):
                 with self.assertRaises(AccessError), self.cr.savepoint():
                     plan.write(override)
 
@@ -162,7 +169,7 @@ class TestCyclosPlanCreation(CyclosUserFieldsCase):
         self.assertEqual(plan.mapping_id, currency.cyclos_user_mapping_id)
         self.assertFalse(plan.automatic)
 
-    def test_creation_rights(self):
+    def test_creation_rights_and_automatic_export_only(self):
         currency = self._currency()
         first = self._wallet(currency, cyclos_id="77")
         manager = self.Plan.with_user(self.manager)
@@ -181,6 +188,8 @@ class TestCyclosPlanCreation(CyclosUserFieldsCase):
         with self.assertRaises(AccessError):
             manager.create(dict(values, wallet_domain="[('id', '=', False)]"))
         admin = self.Plan.with_user(self.admin)
+        with self.assertRaisesRegex(ValidationError, "Only exports"):
+            admin.create(dict(values, direction="import", automatic=True))
         self.assertTrue(admin.create(dict(values, automatic=True)).automatic)
         self.env["ir.rule"].create({
             "name": "Read-only wallet", "model_id": self.env["ir.model"]._get_id(first._name),

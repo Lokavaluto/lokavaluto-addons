@@ -12,6 +12,10 @@
                     string="Create plan Odoo → Cyclos"
                     groups="lcc_lokavaluto_app_connection.group_wallet_accounts_manager,base.group_system"
                     attrs="{'invisible': ['|',('type','!=','cyclos'),('cyclos_id','=',False)]}" />
+                <button name="cyclos_preview_import" type="object"
+                    string="Create plan Cyclos → Odoo"
+                    groups="lcc_lokavaluto_app_connection.group_wallet_accounts_manager,base.group_system"
+                    attrs="{'invisible': ['|',('type','!=','cyclos'),('cyclos_id','=',False)]}" />
                 <button name="%(action_cyclos_user_sync_wallet_entries)d" type="action"
                     string="Cyclos journal"
                     groups="lcc_lokavaluto_app_connection.group_wallet_accounts_manager,base.group_system"

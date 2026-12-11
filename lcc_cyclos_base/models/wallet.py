@@ -1,8 +1,9 @@
 import json
+import math
 import logging
 import secrets
 from collections import defaultdict
-from datetime import datetime
+from datetime import datetime, timezone
 from decimal import Decimal, InvalidOperation
 from urllib.parse import urlencode
 
@@ -10,6 +11,7 @@ import requests
 
 from odoo import _, api, fields, models
 from odoo.exceptions import UserError
+from odoo.tools.float_utils import float_round
 
 from odoo.addons.lcc_lokavaluto_app_connection import tools
 
@@ -597,6 +599,13 @@ class ResPartnerBackend(models.Model):
         self._check_cyclos_wallet_write_access()
         return self.action_create_cyclos_plan()
 
+    def cyclos_preview_import(self):
+        self.ensure_one()
+        self._check_cyclos_wallet_write_access()
+        action = self.action_create_cyclos_plan()
+        action["context"]["default_direction"] = "import"
+        return action
+
     def action_create_cyclos_plan(self):
         """Open the standard plan form for one wallet or a list selection."""
         self.env["cyclos.user.sync"].check_access_rights("create")
@@ -611,7 +620,8 @@ class ResPartnerBackend(models.Model):
             raise UserError(_("Select Cyclos wallets of the same currency."))
         domain = [("id", "=", self.id)] if len(self) == 1 else [("id", "in", self.ids)]
         action = self.env["ir.actions.actions"]._for_xml_id("lcc_cyclos_base.action_cyclos_user_sync_new")
-        action["context"] = {"default_currency_id": currency.id, "default_wallet_domain": repr(domain)}
+        action["context"] = {"default_currency_id": currency.id, "default_direction": "export",
+                             "default_wallet_domain": repr(domain)}
         return action
 
     def _cyclos_read_group(self, timeout=None):
@@ -736,13 +746,14 @@ class ResPartnerBackend(models.Model):
             return False
         return False
 
-    def _cyclos_field_change(self, name, odoo, cyclos, equal=False, never_empty=True):
-        """Describe what writing the Odoo value would change in Cyclos."""
+    def _cyclos_field_change(self, name, odoo, cyclos, importing=False, equal=False, never_empty=True):
+        """Describe a difference from the destination's point of view."""
         odoo, cyclos = to_cyclos_text(odoo), to_cyclos_text(cyclos)
         ## Cyclos trims stored text. Keep the original spelling for actual changes.
         if equal or odoo.strip() == cyclos.strip():
             return None
-        action = "fill" if not cyclos else "replace" if odoo else "empty"
+        before, after = (odoo, cyclos) if importing else (cyclos, odoo)
+        action = "fill" if not before else "replace" if after else "empty"
         if action == "empty" and never_empty:
             action = "keep"
         return dict(name=name, cyclos_value=cyclos, odoo_value=odoo, action=action)
@@ -759,6 +770,154 @@ class ResPartnerBackend(models.Model):
             _, name = name.split(".")
             return (address.get("location") or {}).get(name)
         return address.get(name)
+
+    @staticmethod
+    def _cyclos_import_value(record, field, value):
+        """Convert Cyclos scalars to JSON-safe values accepted by Odoo write."""
+        text = to_cyclos_text(value)
+        if not text:
+            return False
+        if field.type in ("char", "text"):
+            if record._name == "res.partner" and getattr(field, "name", None) == "website":
+                text = record._clean_website(text)
+            size = getattr(field, "size", None)
+            if field.type == "char" and size and len(text) > size:
+                raise ValueError(_("The value exceeds the field limit of %s characters.") % size)
+            return text
+        if field.type == "boolean":
+            text = text.lower()
+            if text not in ("true", "false"):
+                raise ValueError(_("Expected true or false."))
+            return text == "true"
+        if field.type == "integer":
+            number = int(text)
+            if not -(2 ** 31) <= number < 2 ** 31:
+                raise ValueError(_("Integer outside the Odoo field range."))
+            return number
+        if field.type == "float":
+            number = float(text)
+            if not math.isfinite(number):
+                raise ValueError(_("Expected a finite number."))
+            digits = field.get_digits(record.env) if hasattr(field, "get_digits") else None
+            return float_round(number, precision_digits=digits[1]) if digits else number
+        if field.type in ("date", "datetime"):
+            value = datetime.fromisoformat(text.replace("Z", "+00:00"))
+            if field.type == "date":
+                if any((value.hour, value.minute, value.second, value.microsecond)):
+                    raise ValueError(_("A date must be midnight in the source offset."))
+                return fields.Date.to_string(value.date())
+            if value.tzinfo:
+                value = value.astimezone(timezone.utc).replace(tzinfo=None)
+            return fields.Datetime.to_string(value)
+        if field.type == "selection":
+            for key in field.get_values(record.env):
+                if str(key) == text:
+                    return key
+            raise ValueError(_("The value is not a selection key."))
+        raise ValueError(_("The destination is not a writable stored scalar field."))
+
+    @staticmethod
+    def _cyclos_import_current(record, name):
+        """Read the destination's scalar in the same format as a stored write."""
+        record.check_access_rights("read")
+        record.check_access_rule("read")
+        record.check_field_access_rights("read", [name])
+        value = record[name]
+        kind = record._fields[name].type
+        if kind == "date" and value:
+            return fields.Date.to_string(value)
+        if kind == "datetime" and value:
+            return fields.Datetime.to_string(value)
+        return value
+
+    def _cyclos_import_propagation(self, name):
+        """Detect Odoo's implicit writes to parents or descendants."""
+        ## Inspect only topology, including children hidden by record rules.
+        ## Odoo itself can propagate commercial values to those children.
+        contact = self.partner_id.sudo().with_context(active_test=False)
+        if name in contact._address_fields() and (
+            contact.child_ids.filtered(lambda child: child.type == "contact")
+            or (contact.parent_id and contact.type == "contact")
+        ):
+            return _("Odoo would synchronize this address with other contacts.")
+        if name in contact._commercial_fields() and (
+            contact.child_ids or contact.commercial_partner_id != contact
+        ):
+            return _("Odoo would synchronize this commercial field with other contacts.")
+        return False
+
+    @staticmethod
+    def _cyclos_source_reported(name, user, address):
+        """Distinguish a missing key from an explicitly empty Cyclos value."""
+        if name in CYCLOS_BASIC_USER_FIELDS:
+            return name in user
+        if not name.startswith(ADDRESS_PREFIX):
+            return name in (user.get("customValues") or {})
+        if address is None:
+            return False
+        name = name[len(ADDRESS_PREFIX):]
+        if name in ADDRESS_LOCATION_FIELDS:
+            return "location" in address and (
+                not address["location"] or name.split(".")[1] in address["location"]
+            )
+        return name in address
+
+    @staticmethod
+    def _cyclos_import_equal(current, planned, kind):
+        """Compare values as stored by Odoo, which represents empty numbers as zero."""
+        if kind in ("integer", "float"):
+            return (current or 0) == (planned or 0)
+        return current == planned or (current in (False, None, "") and planned in (False, None, ""))
+
+    def _cyclos_import_matches(self, field, before, after, kind, raw):
+        """Use Cyclos lexical equivalences only for Odoo text fields."""
+        return self._cyclos_import_equal(before, after, field.type) or (
+            field.type in ("char", "text")
+            and self._cyclos_canonical_equal(kind, before, raw)
+        )
+
+    def _cyclos_prepare_import(self, chosen, never_empty):
+        """Read Cyclos and prepare local writes without mutating either destination."""
+        edit_data, _listing, default = self._cyclos_read_user_state(
+            any(line.name.startswith(ADDRESS_PREFIX) for line, _ in chosen)
+        )
+        lines, writes, skipped = [], [], []
+        user = edit_data["user"]
+        kinds = self._cyclos_custom_kinds(edit_data)
+        address = default[1]["address"] if default else None
+        for mapping, (role, name) in chosen:
+            reason = self._cyclos_import_propagation(name) if role == "contact" else False
+            if not reason and not self._cyclos_source_reported(mapping.name, user, address):
+                reason = _("Cyclos did not report this field or address.")
+            if reason:
+                skipped.append((mapping, "unavailable", reason))
+                continue
+            record = self.partner_id if role == "contact" else self
+            field = record._fields[name]
+            before = self._cyclos_import_current(record, name)
+            raw = self._cyclos_remote_field(mapping.name, user, address or {})
+            try:
+                after = self._cyclos_import_value(record, field, raw)
+                local_empty = before is False or before is None or before == ""
+                if mapping.name in ADDRESS_LOCATION_FIELDS and before == 0:
+                    local_empty = True
+                line = self._cyclos_field_change(
+                    mapping.name, None if local_empty else before,
+                    None if after is False and raw in (None, "") else after,
+                    importing=True,
+                    never_empty=never_empty, equal=self._cyclos_import_matches(
+                        field, before, after, kinds.get(mapping.name), raw,
+                    ),
+                )
+            except (TypeError, ValueError, OverflowError) as error:
+                raise UserError(_("Cannot import Cyclos field %(field)s: %(error)s") % {
+                    "field": mapping.name, "error": str(error),
+                }) from error
+            if line:
+                lines.append(line)
+                if line["action"] != "keep":
+                    writes.append(dict(target=role, field=name, before=before, value=after))
+        return lines, writes, skipped
 
     def _cyclos_account_for_address_stripping(self, previous, configuration, payload, lines, sources):
         """Show or refuse the fields Cyclos itself would clear on address PUT."""

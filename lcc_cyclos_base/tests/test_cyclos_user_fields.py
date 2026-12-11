@@ -75,8 +75,8 @@ class CyclosUserFieldsCase(TransactionCase):
             "name": "Plan", "currency_id": currency.id, "mapping_id": currency.cyclos_user_mapping_id.id, **values,
         }).with_env(currency.env)
 
-    def _bulk_preview(self, currency):
-        return self._open_preview(self._definition(currency))
+    def _bulk_preview(self, currency, direction="export"):
+        return self._open_preview(self._definition(currency, direction=direction))
 
 
 

@@ -36,7 +36,7 @@ class TestCyclosPlanDefinition(CyclosUserFieldsCase):
         first.automatic = False
         self.assertEqual(json.loads(wallet.cyclos_user_values), {})
 
-    def test_definition_permissions(self):
+    def test_definition_permissions_and_automatic_export_only(self):
         currency = self._currency()
         plan = self._plan(currency)
         manager = new_test_user(self.env, login="definition-manager", groups=(
@@ -50,6 +50,8 @@ class TestCyclosPlanDefinition(CyclosUserFieldsCase):
             owned.automatic = True
         plan.write({"name": "Export", "automatic": True, "wallet_limit": 3})
         self.assertEqual((plan.display_name, plan.automatic, plan.wallet_limit), ("Export", True, 3))
+        with self.assertRaises(ValidationError), self.env.cr.savepoint():
+            self._plan(currency, direction="import", automatic=True)
         with self.assertRaises(ValidationError), self.env.cr.savepoint():
             plan.wallet_domain = "[('missing_wallet_field', '=', True)]"
 
@@ -113,6 +115,22 @@ class TestCyclosPlanDefinition(CyclosUserFieldsCase):
         http.assert_not_called()
         self.assertEqual(entry.state, "changed")
         self.assertFalse(entry.log_id)
+
+    def test_covered_wallet_only_is_refused_for_import(self):
+        currency = self._currency({"city": "partner_id.city"})
+        first = self._wallet(currency, cyclos_id="71")
+        second = self._wallet(currency, cyclos_id="72")
+        running = self._plan(currency, automatic=True, wallet_domain=repr([("id", "=", first.id)]))
+        with patch(REQUEST_PATH, side_effect=FakeCyclosUsers(
+                edit_data={"72": {"customValues": {"city": "Lyon"}}})) as http:
+            rejected = self._preview_wallet(first, direction="import")
+            http.assert_not_called()
+            plan = self._preview_wallet(second, direction="import").preview_id
+        self.assertEqual(rejected.state, "refused")
+        self.assertEqual(plan.entry_ids.state, "ready")
+        running.wallet_domain = repr([("id", "=", second.id)])
+        plan.action_apply()
+        self.assertEqual(plan.entry_ids.state, "refused")
 
     def test_queue_plan_order_limits_one_send_and_drain(self):
         for drain in (False, True):

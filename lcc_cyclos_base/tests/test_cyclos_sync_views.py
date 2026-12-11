@@ -208,26 +208,37 @@ class TestCyclosSyncViews(CyclosUserFieldsCase):
         self.assertEqual(grouped[0]["entry_state"], "applied")
         self.assertEqual(row.log_id, plan.entry_ids)
 
-    def test_preview_of_a_plan_created_from_a_wallet_reads_that_wallet(self):
+    def test_all_preview_buttons_open_created_form(self):
         currency = self._currency({"city": "partner_id.city"})
         wallet = self._wallet(currency, cyclos_id="77")
         self._wallet(currency, cyclos_id="88")
         fake = FakeCyclosUsers(edit_data={"77": {**CYCLOS_USER, "customValues": {"city": "Lyon"}}})
         Plan = self.env["cyclos.user.sync"]
-        with patch(REQUEST_PATH, side_effect=fake):
-            before = Plan.search([])
-            action = wallet.cyclos_sync_user_fields()
-            self.assertEqual(Plan.search([]), before)
-            self.assertEqual(action["type"], "ir.actions.act_window")
-            self.assertEqual(action["res_model"], Plan._name)
-            self.assertEqual(action["view_mode"], "form")
-            plan = Plan.with_context(action["context"]).create({"name": "Test"})
-            self.assertEqual(self._open_preview(plan).entry_ids.wallet_id, wallet)
+        for record, button, direction, count in (
+            (wallet, "cyclos_sync_user_fields", "export", 1),
+            (wallet, "cyclos_preview_import", "import", 1),
+        ):
+            with self.subTest(button=button), patch(REQUEST_PATH, side_effect=fake):
+                before = Plan.search([])
+                action = getattr(record, button)()
+                self.assertEqual(Plan.search([]), before)
+                self.assertEqual(action["type"], "ir.actions.act_window")
+                self.assertEqual(action["res_model"], Plan._name)
+                self.assertEqual(action["view_mode"], "form")
+                plan = Plan.with_context(action["context"]).create({"name": "Test"})
+                preview = self._open_preview(plan)
+                self.assertEqual((plan.direction, len(preview.entry_ids)), (direction, count))
+                if direction == "import" and count == 1:
+                    preview.action_apply()
+                    self.assertEqual(
+                        json.loads(plan.entry_ids.odoo_writes_text), plan.entry_ids.odoo_writes
+                    )
 
-    def test_plan_buttons_are_named_in_english_and_french(self):
+    def test_plan_buttons_name_the_direction_in_english_and_french(self):
         self.env["res.lang"]._activate_lang("fr_FR")
         self.env["ir.module.module"]._load_module_terms(["lcc_cyclos_base"], ["fr_FR"])
         to_cyclos = ("Create plan Odoo → Cyclos", "Créer plan Odoo → Cyclos")
+        to_odoo = ("Create plan Cyclos → Odoo", "Créer plan Cyclos → Odoo")
         plans = ("Plans", "Plans")
         for model, form, buttons in (
             ("res.alt.currency", "res_alt_currency_view_form", {
@@ -236,6 +247,7 @@ class TestCyclosSyncViews(CyclosUserFieldsCase):
             }),
             ("res.partner.backend", "wallet_form_view", {
                 "cyclos_sync_user_fields": to_cyclos,
+                "cyclos_preview_import": to_odoo,
                 self._action_id("action_cyclos_user_sync_wallet_entries"): ("Cyclos journal", "Journal Cyclos"),
             }),
         ):

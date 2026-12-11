@@ -200,6 +200,18 @@ class TestCyclosPlanLifecycle(CyclosUserFieldsCase):
         self.assertFalse(self.env["cyclos.user.sync.preview"].search([("plan_id", "=", plan.id)]))
         self.assertFalse(self.env["res.partner.backend"].search(plan._scope()).cyclos_user_sync_needed)
 
+    def test_import_guard_and_no_log_when_changed(self):
+        plan = self._plan("77", direction="import")
+        with patch(REQUEST_PATH, side_effect=self._fake("77")):
+            preview = self._open_preview(plan)
+        self.assertEqual(preview.build_company_ids, self.env.companies.ids)
+        contact = preview.entry_ids.wallet_id.partner_id
+        contact.city = "New"
+        preview.action_apply()
+        self.assertEqual(contact.city, "New")
+        self.assertEqual(preview.entry_ids.state, "changed")
+        self.assertFalse(plan.entry_ids)
+
     def test_duplicate_and_delete_preserve_history(self):
         plan = self._plan("77", name="Export", sequence=12, never_empty=False, wallet_limit=3, drain=True)
         self.env["cyclos.user.sync.entry"]._workflow().create({"plan_id": plan.id, "state": "failed"})
@@ -208,7 +220,7 @@ class TestCyclosPlanLifecycle(CyclosUserFieldsCase):
             copy = plan.copy({"automatic": True, "entry_ids": [(6, 0, plan.entry_ids.ids)]})
             self.assertEqual(copy.name, "Export (copy)")
             self.assertFalse(copy.automatic or copy.entry_ids)
-            for field in ("currency_id", "mapping_id", "wallet_domain", "sequence",
+            for field in ("currency_id", "direction", "mapping_id", "wallet_domain", "sequence",
                           "never_empty", "wallet_limit", "drain"):
                 self.assertEqual(copy[field], plan[field])
             with self.assertRaises(UserError):
@@ -226,12 +238,14 @@ class TestCyclosPlanLifecycle(CyclosUserFieldsCase):
             with self.assertRaises(AccessError):
                 getattr(plan.with_user(user), method)()
 
-    def test_wallet_button_only_opens_prefilled_plan_form(self):
+    def test_wallet_buttons_only_open_prefilled_plan_form(self):
         wallet = self._wallet(self._currency())
-        with patch(REQUEST_PATH) as http:
-            action = wallet.cyclos_sync_user_fields()
-        http.assert_not_called()
-        self.assertEqual(action["res_model"], "cyclos.user.sync")
-        self.assertEqual(action["context"]["default_currency_id"], wallet.alt_currency_id.id)
-        self.assertEqual(action["context"]["default_wallet_domain"], repr([("id", "=", wallet.id)]))
-        self.assertFalse(wallet.alt_currency_id.cyclos_sync_plan_ids)
+        for direction, button in (("import", wallet.cyclos_preview_import), ("export", wallet.cyclos_sync_user_fields)):
+            with patch(REQUEST_PATH) as http:
+                action = button()
+            http.assert_not_called()
+            self.assertEqual(action["res_model"], "cyclos.user.sync")
+            self.assertEqual(action["context"]["default_direction"], direction)
+            self.assertEqual(action["context"]["default_currency_id"], wallet.alt_currency_id.id)
+            self.assertEqual(action["context"]["default_wallet_domain"], repr([("id", "=", wallet.id)]))
+            self.assertFalse(wallet.alt_currency_id.cyclos_sync_plan_ids)
