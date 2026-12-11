@@ -457,8 +457,8 @@ In _odoo_: General Settings, search for 'OAuth providers'. Create one with:
 - scope: "openid profile email" (space separated). Odoo first looks for
   the Cyclos wallet (``res.partner.backend``) whose Cyclos id is the
   logged-in Cyclos user: its partner's user is used, or created on that
-  partner. Without such a wallet, Odoo needs the e-mail to reconcile the
-  login with an existing ``res.users`` (or create a new one) and to create
+  partner. Without such a wallet, Odoo needs the e-mail to find an
+  existing account (see below) or to create a new user, and to create
   the ``res.partner.backend``. Cyclos only returns the e-mail in the
   ``userinfo`` response when the ``email`` scope is requested AND the
   e-mail is enabled in the "My profile fields" of the user's product.
@@ -467,6 +467,40 @@ In _odoo_: General Settings, search for 'OAuth providers'. Create one with:
 - data: ``${CYCLOS_URL}/api/oidc/userinfo``
 
 Only the client id will be used
+
+### Cyclos logins carrying the e-mail of an existing account
+
+A Cyclos user may put any e-mail on their Cyclos profile, and Cyclos may
+not check it: the e-mail of a Cyclos login proves nothing. When a Cyclos
+login has neither a linked Odoo user nor a wallet of its Cyclos id, but
+its e-mail is the login or e-mail of an Odoo user, or the e-mail of a
+contact without user, Odoo links nothing and refuses the login:
+
+1. Odoo records the request (``cyclos.link.request``, readable by
+   administrators) and e-mails that address (template "Cyclos login:
+   confirm the link to your account") a link to
+   ``/cyclos/link/<token>``. The login page says that a link was sent.
+   Odoo does this only for a Cyclos login started from the login page
+   of the same browser (the OAuth state carries a nonce of its Odoo
+   session): a Cyclos login forged into someone else's browser, for
+   them to confirm, is refused.
+2. The link works once, for one hour, only in the browser that logged
+   in with Cyclos, and only while the address is still that of the
+   account: opened elsewhere (another browser, a mail scanner, the
+   owner of the address who did not log in), it binds nothing and
+   stays usable.
+3. Followed in that browser, it gives the contact the wallet of that
+   Cyclos id. The next Cyclos login finds the contact by this wallet:
+   its user is linked to the Cyclos account, or created on the contact.
+
+Odoo sends at most 3 such e-mails per contact and per hour. A Cyclos login
+whose e-mail matches no Odoo account still creates a new user, as
+before.
+
+This leaves the existing links alone: users linked to a Cyclos account
+by e-mail before this check existed stay linked, and a wallet manager
+who writes a Cyclos id on a wallet decides who that Cyclos account logs
+in as.
 
 A member (portal user) who logs in with Cyclos lands on their portal home
 (``/my/home``), where Odoo would otherwise send them to the website home

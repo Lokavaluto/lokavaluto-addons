@@ -1902,3 +1902,167 @@ msgstr ""
 #: model_terms:ir.ui.view,arch_db:lcc_cyclos_base.res_alt_currency_cyclos_view_form
 msgid "username"
 msgstr ""
+
+#. module: lcc_cyclos_base
+#: model:mail.template,body_html:lcc_cyclos_base.mail_template_cyclos_link
+msgid ""
+"<div>\n"
+"    <p>Hello <t t-out=\"object.partner_id.name or ''\"></t>,</p>\n"
+"    <p>Someone signed in with the Cyclos account <strong t-out=\"object."
+"cyclos_login or ''\"></strong> (<t t-out=\"object.cyclos_name or ''\"></t>), "
+"of the <t t-out=\"object.alt_currency_id.name or ''\"></t> currency, which "
+"carries your e-mail address, and asked to use it to enter your account.</p>\n"
+"    <p>If it was you, follow this link in the same browser, within an hour: "
+"<a t-att-href=\"ctx.get('cyclos_link_url')\" t-out=\"ctx."
+"get('cyclos_link_url') or ''\"></a></p>\n"
+"    <p>If it was not you, ignore this e-mail: nothing changes on your "
+"account.</p>\n"
+"</div>\n"
+"            "
+msgstr ""
+
+#. module: lcc_cyclos_base
+#: model:ir.model.fields,help:lcc_cyclos_base.field_cyclos_link_request__email
+msgid "Address the link was sent to."
+msgstr ""
+
+#. module: lcc_cyclos_base
+#: model:ir.model.fields,field_description:lcc_cyclos_base.field_cyclos_link_request__browser_key_hash
+msgid "Browser Key Hash"
+msgstr ""
+
+#. module: lcc_cyclos_base
+#: model:ir.model.fields,field_description:lcc_cyclos_base.field_cyclos_link_request__confirmation_date
+msgid "Confirmation Date"
+msgstr ""
+
+#. module: lcc_cyclos_base
+#. odoo-python
+#: code:addons/lcc_cyclos_base/models/cyclos_link_request.py:0
+#, python-format
+msgid "Confirming a Cyclos login needs a browser."
+msgstr ""
+
+#. module: lcc_cyclos_base
+#: model:ir.model.fields,help:lcc_cyclos_base.field_cyclos_link_request__partner_id
+msgid "Contact whose e-mail the Cyclos account carries."
+msgstr ""
+
+#. module: lcc_cyclos_base
+#. odoo-python
+#: code:addons/lcc_cyclos_base/models/cyclos_link_request.py:0
+#, python-format
+msgid ""
+"Cyclos login %(cyclos)s carries the e-mail of %(partner)s: a confirmation "
+"link was e-mailed."
+msgstr ""
+
+#. module: lcc_cyclos_base
+#. odoo-python
+#: code:addons/lcc_cyclos_base/models/cyclos_link_request.py:0
+#, python-format
+msgid "Cyclos login not started from the login page of this browser."
+msgstr ""
+
+#. module: lcc_cyclos_base
+#: model:ir.model,name:lcc_cyclos_base.model_cyclos_link_request
+msgid "Cyclos login waiting for an e-mail confirmation"
+msgstr ""
+
+#. module: lcc_cyclos_base
+#: model:mail.template,name:lcc_cyclos_base.mail_template_cyclos_link
+msgid "Cyclos login: confirm the link to your account"
+msgstr ""
+
+#. module: lcc_cyclos_base
+#: model:ir.model.fields,field_description:lcc_cyclos_base.field_cyclos_link_request__cyclos_name
+msgid "Cyclos name"
+msgstr ""
+
+#. module: lcc_cyclos_base
+#: model:ir.model.fields,field_description:lcc_cyclos_base.field_cyclos_link_request__email
+msgid "E-mail"
+msgstr ""
+
+#. module: lcc_cyclos_base
+#: model:ir.model.fields,field_description:lcc_cyclos_base.field_cyclos_link_request__expiration
+msgid "Expiration"
+msgstr ""
+
+#. module: lcc_cyclos_base
+#: model:mail.template,subject:lcc_cyclos_base.mail_template_cyclos_link
+msgid "Link a Cyclos account to your account?"
+msgstr ""
+
+#. module: lcc_cyclos_base
+#. odoo-python
+#: code:addons/lcc_cyclos_base/controllers/main.py:0
+#, python-format
+msgid ""
+"Open the confirmation link in the browser in which you signed in with Cyclos."
+msgstr ""
+
+#. module: lcc_cyclos_base
+#. odoo-python
+#: code:addons/lcc_cyclos_base/controllers/main.py:0
+#, python-format
+msgid ""
+"This Cyclos account carries the e-mail of an existing account: we e-mailed "
+"it a confirmation link. Open it in this browser within an hour, then sign in "
+"with Cyclos again."
+msgstr ""
+
+#. module: lcc_cyclos_base
+#. odoo-python
+#: code:addons/lcc_cyclos_base/controllers/main.py:0
+#, python-format
+msgid ""
+"This Cyclos account is already linked to another account: contact the "
+"managers of the currency."
+msgstr ""
+
+#. module: lcc_cyclos_base
+#. odoo-python
+#: code:addons/lcc_cyclos_base/controllers/main.py:0
+#, python-format
+msgid ""
+"This Cyclos login was not started from this page: use the Cyclos button "
+"below."
+msgstr ""
+
+#. module: lcc_cyclos_base
+#. odoo-python
+#: code:addons/lcc_cyclos_base/controllers/main.py:0
+#, python-format
+msgid ""
+"This confirmation link is invalid, used or expired: sign in with Cyclos "
+"again to receive a new one."
+msgstr ""
+
+#. module: lcc_cyclos_base
+#: model:ir.model.fields,field_description:lcc_cyclos_base.field_cyclos_link_request__token_hash
+msgid "Token Hash"
+msgstr ""
+
+#. module: lcc_cyclos_base
+#. odoo-python
+#: code:addons/lcc_cyclos_base/models/cyclos_link_request.py:0
+#, python-format
+msgid "Too many confirmation e-mails sent to %s."
+msgstr ""
+
+#. module: lcc_cyclos_base
+#. odoo-python
+#: code:addons/lcc_cyclos_base/controllers/main.py:0
+#, python-format
+msgid ""
+"Too many confirmation e-mails were sent for this account: use the last one, "
+"or try again in an hour."
+msgstr ""
+
+#. module: lcc_cyclos_base
+#. odoo-python
+#: code:addons/lcc_cyclos_base/controllers/main.py:0
+#, python-format
+msgid "Your Cyclos account is now linked: sign in with Cyclos again."
+msgstr ""

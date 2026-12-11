@@ -83,7 +83,10 @@ class ResUsers(models.Model):
     ##   2. the owner of the Cyclos wallet whose ``cyclos_id`` is this
     ##      identity (the OIDC ``sub`` is the Cyclos user id): its user,
     ##      or a new user on that partner, or
-    ##   3. an existing Odoo user with the same e-mail (then link it), or
+    ##   3. an existing Odoo account (user, or partner without user) with
+    ##      the same e-mail: nothing is linked, the login is refused and
+    ##      the owner of the e-mail confirms by a link e-mailed to it
+    ##      (``cyclos.link.request``), or
     ##   4. a freshly created user (base behaviour).
     ## then ensure the partner owns the Cyclos wallet backend.
     ##
@@ -158,7 +161,12 @@ class ResUsers(models.Model):
                     % {"uid": oauth_uid}
                 )
 
-            # 3. reconcile by e-mail with an existing Odoo user
+            # 3. an Odoo account with the Cyclos e-mail: an existing user,
+            # or else a pre-existing partner without user (e.g. a member
+            # without a login yet).  Anybody may put any e-mail on their
+            # Cyclos profile, so nothing is linked: the owner of the
+            # e-mail confirms by a link e-mailed to it, which binds the
+            # Cyclos account to the partner (step 2 of the next login).
             candidates = self._cyclos_users_for_email(email)
             if len(candidates) > 1:
                 raise AccessDenied(
@@ -168,24 +176,17 @@ class ResUsers(models.Model):
                     )
                     % email
                 )
-            if candidates:
-                oauth_user = candidates
-                oauth_user.write(
-                    {
-                        "oauth_provider_id": provider_id,
-                        "oauth_uid": oauth_uid,
-                    }
+            partner = candidates.partner_id or self._cyclos_partner_for_email(
+                email
+            )
+            if partner:
+                # ``email`` is the login or e-mail Odoo holds for that
+                # account: the searches above matched it exactly.
+                self.env["cyclos.link.request"].sudo()._cyclos_ask_confirmation(
+                    partner, alt_currency, oauth_data, email, params
                 )
-            else:
-                # 3.5. no user, but maybe a pre-existing partner with this
-                # e-mail (e.g. a member without a login yet): create the
-                # user *on that partner* instead of letting the base signup
-                # duplicate it.
-                partner = self._cyclos_partner_for_email(email)
-                # 4. otherwise the base create-user behaviour
-                oauth_user = self._cyclos_signup(
-                    provider_id, oauth_data, params, partner
-                )
+            # 4. otherwise the base create-user behaviour
+            oauth_user = self._cyclos_signup(provider_id, oauth_data, params, None)
 
         # By construction we now hold exactly one user.
         oauth_user.write({"oauth_access_token": params["access_token"]})
@@ -376,59 +377,7 @@ class ResUsers(models.Model):
 
     def _cyclos_ensure_wallet(self, alt_currency, cyclos_owner_id):
         """Guarantee the user's partner owns the ``res.partner.backend``
-        for the Cyclos identity ``cyclos_owner_id`` (the wallet owner id
-        in Cyclos vocabulary).
-
-        A partner may legitimately own several wallets; we only check
-        whether the specific Cyclos owner id already has a backend:
-
-        - if it exists for this partner -> idempotent, return it;
-        - if it exists for a *different* partner -> integrity error, raise;
-        - otherwise -> create it.
-        """
+        for the Cyclos identity ``cyclos_owner_id``, see
+        ``res.partner._cyclos_ensure_wallet``."""
         self.ensure_one()
-        if not alt_currency:
-            raise AccessDenied(
-                _("No Cyclos currency to attach the wallet backend to.")
-            )
-
-        partner = self.partner_id
-        backend_obj = self.env["res.partner.backend"].sudo()
-
-        existing = backend_obj.search(
-            [
-                ("type", "=", "cyclos"),
-                ("alt_currency_id", "=", alt_currency.id),
-                ("cyclos_id", "=", cyclos_owner_id),
-            ]
-        )
-        if existing:
-            other_partner = existing.filtered(
-                lambda b: b.partner_id != partner
-            )
-            if other_partner:
-                raise AccessDenied(
-                    _(
-                        "Cyclos wallet %(cyclos)s is already attached to "
-                        "another partner (%(others)s) for currency "
-                        "%(currency)s."
-                    )
-                    % {
-                        "cyclos": cyclos_owner_id,
-                        "others": other_partner.mapped("partner_id.display_name"),
-                        "currency": alt_currency.name,
-                    }
-                )
-            return existing
-
-        # ``type`` is a related field on ``alt_currency_id.engine``; it is
-        # derived from the currency, not set explicitly.
-        return backend_obj.create(
-            {
-                "partner_id": partner.id,
-                "alt_currency_id": alt_currency.id,
-                "cyclos_id": cyclos_owner_id,
-                "cyclos_status": "active",
-                "name": "cyclos:{}".format(cyclos_owner_id),
-            }
-        )
+        return self.partner_id._cyclos_ensure_wallet(alt_currency, cyclos_owner_id)
