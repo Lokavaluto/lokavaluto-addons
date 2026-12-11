@@ -6,7 +6,7 @@ from urllib.parse import urlencode
 
 import requests
 from odoo import _, models
-from odoo.exceptions import UserError
+from odoo.exceptions import AccessDenied, UserError
 
 from .cyclos_user_field import (
     ADDRESS_PREFIX,
@@ -230,6 +230,62 @@ class ResPartner(models.Model):
                     }
                 )
                 wallet.cyclos_send_password_setup_email()
+
+    def _cyclos_ensure_wallet(self, alt_currency, cyclos_owner_id):
+        """Guarantee the partner owns the ``res.partner.backend`` for the
+        Cyclos identity ``cyclos_owner_id`` (the wallet owner id in Cyclos
+        vocabulary).
+
+        A partner may legitimately own several wallets; we only check
+        whether the specific Cyclos owner id already has a backend:
+
+        - if it exists for this partner -> idempotent, return it;
+        - if it exists for a *different* partner -> integrity error, raise;
+        - otherwise -> create it.
+        """
+        self.ensure_one()
+        if not alt_currency:
+            raise AccessDenied(
+                _("No Cyclos currency to attach the wallet backend to.")
+            )
+
+        backend_obj = self.env["res.partner.backend"].sudo()
+
+        existing = backend_obj.search(
+            [
+                ("type", "=", "cyclos"),
+                ("alt_currency_id", "=", alt_currency.id),
+                ("cyclos_id", "=", cyclos_owner_id),
+            ]
+        )
+        if existing:
+            other_partner = existing.filtered(lambda b: b.partner_id != self)
+            if other_partner:
+                raise AccessDenied(
+                    _(
+                        "Cyclos wallet %(cyclos)s is already attached to "
+                        "another partner (%(others)s) for currency "
+                        "%(currency)s."
+                    )
+                    % {
+                        "cyclos": cyclos_owner_id,
+                        "others": other_partner.mapped("partner_id.display_name"),
+                        "currency": alt_currency.name,
+                    }
+                )
+            return existing
+
+        # ``type`` is a related field on ``alt_currency_id.engine``; it is
+        # derived from the currency, not set explicitly.
+        return backend_obj.create(
+            {
+                "partner_id": self.id,
+                "alt_currency_id": alt_currency.id,
+                "cyclos_id": cyclos_owner_id,
+                "cyclos_status": "active",
+                "name": "cyclos:{}".format(cyclos_owner_id),
+            }
+        )
 
     def show_app_access_buttons(self):
         # For Cyclos, we display the app access buttons on portal

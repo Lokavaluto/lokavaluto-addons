@@ -6,3 +6,4 @@ from . import cyclos_group_rule
 from . import res_partner
 from . import wallet
 from . import res_users
+from . import cyclos_link_request
