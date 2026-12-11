@@ -308,12 +308,50 @@ On a Cyclos instance whose address configuration does not use
 ``addressLine2``, Odoo refuses to send the members' fields until the
 ``address.addressLine2`` line is removed.
 
-Wallet managers can see only their own plans. Administrators can see all plans.
+### Importing Cyclos fields into Odoo
+
+Use a manual import to populate Odoo from an existing Cyclos installation
+with **Automatic synchronization** off. Odoo refuses both building and applying
+an import while it is on. **Preview import from Cyclos** builds a plan for
+one existing wallet. **Preview import of all Cyclos users** queues a plan for
+the currency's existing wallets in scope. The bulk notification counts
+configured mapping lines across all groups; each entry records its own
+differences and the reasons for any skipped lines as it is built. No contacts
+or wallets are created or deleted.
+
+Imports use the same mapping table as exports. A line can be reversed if
+its value is a plain writable, stored scalar field of the wallet or its own
+contact, for example `cyclos_login` or `partner_id.firstname`. A leading `=`
+is accepted for a plain path. Computed fields are never imported, even if
+Odoo provides an inverse. Only `cyclos_login` can be imported on the wallet;
+structural, signup, and access-restricted contact fields are excluded. Odoo
+also skips address and commercial fields that it would propagate to another
+contact, and skips fields that Cyclos did not report. An explicitly empty
+value is different from an absent field. When two eligible lines in the wallet's
+group target the same field, the first in mapping order wins.
+
+**Synchronization scope** and **Never empty fields in Cyclos** also apply
+to imports: with never-empty enabled, an empty Cyclos value does not erase
+an existing Odoo value. Applying the plan compares each destination against
+its saved before-value. A field that already matches the planned value is
+skipped; a different intervening change makes the entry stale without
+writing anything. Odoo applies the remaining changes together, retains the
+before-values for undo, and makes no Cyclos request during apply.
+
+Imports are always requested manually. The queue builds in the plan creator's
+name and applies in the name of the user who queued it, each with the companies
+selected at that step. If any selected company is no longer allowed, the
+entry is refused. The queue does not grant extra access to wallets or contacts.
+Import plans show normalized websites and preserve existing coordinates when
+changing an address. If Odoo stores an unexpected change, the entire import
+entry is rolled back. Wallet managers can see only their own
+plans. Administrators can see all plans. When automatic export is turned
+back on, a value that already matches Cyclos is not exported.
 
 The queue holds a separate database transaction open across its work commits
 to prevent overlapping runs. To resolve an uncertain automatic export,
 an administrator should rebuild the retained plan and apply the fresh export
-entry. Applying an older plan does not unblock automatic sending.
+entry. Applying an older plan or an import does not unblock automatic sending.
 An address update whose enabled fields have changed since preview is not sent;
 Odoo checks again before the address PUT if a user PUT came first.
 

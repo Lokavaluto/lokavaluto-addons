@@ -200,7 +200,9 @@ class TestCyclosRemoteCalls(TransactionComponentCase):
         buttons = [
             (wallet, "cyclos_send_password_setup_email"),
             (wallet, "cyclos_sync_user_fields"),
+            (wallet, "cyclos_preview_import"),
             (self.currency, "cyclos_sync_all_user_fields"),
+            (self.currency, "cyclos_preview_import_all"),
             (self.currency, "cyclos_load_groups"),
         ]
         for records, button in buttons:

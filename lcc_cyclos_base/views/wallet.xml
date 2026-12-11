@@ -43,6 +43,9 @@
                     <button name="cyclos_sync_user_fields" type="object"
                         string="Preview synchronization to Cyclos"
                         attrs="{'invisible': ['|',('type','!=','cyclos'),('cyclos_id','=',False)]}" />
+                    <button name="cyclos_preview_import" type="object"
+                        string="Preview import from Cyclos"
+                        attrs="{'invisible': ['|',('type','!=','cyclos'),('cyclos_id','=',False)]}" />
                     <button name="cyclos_send_password_setup_email" type="object"
                         string="Send password setup e-mail"
                         attrs="{'invisible': ['|',('type','!=','cyclos'),('cyclos_password_pending','=',False)]}" />

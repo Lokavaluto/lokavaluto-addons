@@ -954,6 +954,118 @@ msgid "Outcome uncertain"
 msgstr "Résultat incertain"
 
 #. module: lcc_cyclos_base
+#: model:ir.model.fields,field_description:lcc_cyclos_base.field_cyclos_user_sync__direction
+msgid "Direction"
+msgstr "Sens"
+
+#. module: lcc_cyclos_base
+#: model:ir.model.fields.selection,name:lcc_cyclos_base.selection__cyclos_user_sync__direction__export
+msgid "Export to Cyclos"
+msgstr "Export vers Cyclos"
+
+#. module: lcc_cyclos_base
+#: model:ir.model.fields.selection,name:lcc_cyclos_base.selection__cyclos_user_sync__direction__import
+msgid "Import from Cyclos"
+msgstr "Import depuis Cyclos"
+
+#. module: lcc_cyclos_base
+#: model:ir.model.fields,field_description:lcc_cyclos_base.field_cyclos_user_sync__import_notes
+msgid "Mappings not imported"
+msgstr "Correspondances non importées"
+
+#. module: lcc_cyclos_base
+#: model:ir.model.fields,field_description:lcc_cyclos_base.field_cyclos_user_sync_entry__import_notes
+msgid "Mappings skipped for this wallet"
+msgstr "Correspondances ignorées pour ce portefeuille"
+
+#. module: lcc_cyclos_base
+#: model:ir.model.fields,field_description:lcc_cyclos_base.field_cyclos_user_sync_entry__odoo_writes
+msgid "Stored Odoo field changes"
+msgstr "Modifications de champs Odoo enregistrées"
+
+#. module: lcc_cyclos_base
+#: model:ir.model.fields,field_description:lcc_cyclos_base.field_cyclos_user_sync_entry__written_count
+msgid "Odoo fields written"
+msgstr "Champs Odoo modifiés"
+
+#. module: lcc_cyclos_base
+#: model:ir.model.constraint,message:lcc_cyclos_base.constraint_cyclos_user_sync_automatic_export_only
+msgid "Only exports to Cyclos can be automatic."
+msgstr "Seuls les exports vers Cyclos peuvent être automatiques."
+
+#. module: lcc_cyclos_base
+#: model_terms:ir.ui.view,arch_db:lcc_cyclos_base.wallet_cyclos_form_view
+msgid "Preview import from Cyclos"
+msgstr "Prévisualiser l’import depuis Cyclos"
+
+#. module: lcc_cyclos_base
+#: model_terms:ir.ui.view,arch_db:lcc_cyclos_base.res_alt_currency_cyclos_view_form
+msgid "Preview import of all Cyclos users"
+msgstr "Prévisualiser l’import de tous les utilisateurs Cyclos"
+
+#. module: lcc_cyclos_base
+#. odoo-python
+#: code:addons/lcc_cyclos_base/models/cyclos_user_field.py:0
+msgid "Only plain fields of this wallet or contact can be imported."
+msgstr "Seuls les champs directs de ce portefeuille ou de ce contact peuvent être importés."
+
+#. module: lcc_cyclos_base
+#. odoo-python
+#: code:addons/lcc_cyclos_base/models/cyclos_user_field.py:0
+#: code:addons/lcc_cyclos_base/models/wallet.py:0
+msgid "The destination is not a writable stored scalar field."
+msgstr "La destination n’est pas un champ scalaire stocké et modifiable."
+
+#. module: lcc_cyclos_base
+#. odoo-python
+#: code:addons/lcc_cyclos_base/models/cyclos_user_field.py:0
+msgid "An earlier line targets the same field."
+msgstr "Une ligne précédente cible le même champ."
+
+#. module: lcc_cyclos_base
+#. odoo-python
+#: code:addons/lcc_cyclos_base/models/cyclos_sync_plan.py:0
+#, python-format
+msgid "Mapping lines: %(importable)s importable, %(export_only)s export-only, %(duplicate)s duplicate."
+msgstr "Correspondances : %(importable)s importables, %(export_only)s réservées à l’export, %(duplicate)s en double."
+
+#. module: lcc_cyclos_base
+#. odoo-python
+#: code:addons/lcc_cyclos_base/models/cyclos_sync_plan.py:0
+msgid "Counts cover the union of all groups. Per-wallet differences appear as the entries are built."
+msgstr "Les chiffres couvrent l’ensemble des groupes. Les différences par portefeuille apparaissent à mesure que les entrées sont préparées."
+
+#. module: lcc_cyclos_base
+#. odoo-python
+#: code:addons/lcc_cyclos_base/models/wallet.py:0
+msgid "Expected true or false."
+msgstr "La valeur doit être true ou false."
+
+#. module: lcc_cyclos_base
+#. odoo-python
+#: code:addons/lcc_cyclos_base/models/wallet.py:0
+msgid "Expected a finite number."
+msgstr "La valeur doit être un nombre fini."
+
+#. module: lcc_cyclos_base
+#. odoo-python
+#: code:addons/lcc_cyclos_base/models/wallet.py:0
+msgid "The value is not a selection key."
+msgstr "La valeur ne correspond à aucune clé de sélection."
+
+#. module: lcc_cyclos_base
+#. odoo-python
+#: code:addons/lcc_cyclos_base/models/wallet.py:0
+#, python-format
+msgid "Cannot import Cyclos field %(field)s: %(error)s"
+msgstr "Impossible d’importer le champ Cyclos %(field)s : %(error)s"
+
+#. module: lcc_cyclos_base
+#: model:ir.model.fields,field_description:lcc_cyclos_base.field_cyclos_user_sync__queued_by_id
+msgid "Import queued by"
+msgstr "Import mis en file par"
+
+#. module: lcc_cyclos_base
 #: model:ir.model.fields,field_description:lcc_cyclos_base.field_cyclos_user_sync_entry__address_enabled_fields
 msgid "Cyclos address fields at build time"
 msgstr "Champs d’adresse Cyclos lors de la préparation"
@@ -964,6 +1076,51 @@ msgid "Current Cyclos send marker"
 msgstr "Marqueur de l’envoi Cyclos en cours"
 
 #. module: lcc_cyclos_base
+#: code:addons/lcc_cyclos_base/models/cyclos_sync_plan.py:0
+msgid "The import requester is no longer available."
+msgstr "Le compte qui a demandé l’import n’est plus disponible."
+
+#. module: lcc_cyclos_base
+#: code:addons/lcc_cyclos_base/models/cyclos_sync_plan.py:0
+msgid "Turn off automatic synchronization before importing."
+msgstr "Désactivez la synchronisation automatique avant d’importer."
+
+#. module: lcc_cyclos_base
+#: code:addons/lcc_cyclos_base/models/wallet.py:0
+msgid "Integer outside the Odoo field range."
+msgstr "L’entier dépasse les limites du champ Odoo."
+
+#. module: lcc_cyclos_base
+#: code:addons/lcc_cyclos_base/models/wallet.py:0
+msgid "A date must be midnight in the source offset."
+msgstr "Une date doit correspondre à minuit dans le décalage horaire source."
+
+#. module: lcc_cyclos_base
+#: code:addons/lcc_cyclos_base/models/wallet.py:0
+msgid "Odoo would synchronize this address with other contacts."
+msgstr "Odoo synchroniserait cette adresse avec d’autres contacts."
+
+#. module: lcc_cyclos_base
+#: code:addons/lcc_cyclos_base/models/wallet.py:0
+msgid "Odoo would synchronize this commercial field with other contacts."
+msgstr "Odoo synchroniserait ce champ commercial avec d’autres contacts."
+
+#. module: lcc_cyclos_base
+#: code:addons/lcc_cyclos_base/models/wallet.py:0
+msgid "Cyclos did not report this field or address."
+msgstr "Cyclos n’a pas communiqué ce champ ou cette adresse."
+
+#. module: lcc_cyclos_base
+#: model:ir.model.fields,field_description:lcc_cyclos_base.field_cyclos_user_sync__build_company_ids
+msgid "Companies selected for import preview"
+msgstr "Sociétés sélectionnées pour la prévisualisation de l’import"
+
+#. module: lcc_cyclos_base
+#: model:ir.model.fields,field_description:lcc_cyclos_base.field_cyclos_user_sync__apply_company_ids
+msgid "Companies selected for import apply"
+msgstr "Sociétés sélectionnées pour l’application de l’import"
+
+#. module: lcc_cyclos_base
 #: model:ir.model.fields,field_description:lcc_cyclos_base.field_cyclos_user_sync_entry__read_started_at
 msgid "Cyclos read time for this plan entry"
 msgstr "Heure de lecture de Cyclos pour cette entrée"
@@ -972,6 +1129,23 @@ msgstr "Heure de lecture de Cyclos pour cette entrée"
 #: model:ir.model.fields,field_description:lcc_cyclos_base.field_cyclos_user_sync_entry__uncertain_at
 msgid "Time the Cyclos outcome became uncertain"
 msgstr "Heure à laquelle le résultat Cyclos est devenu incertain"
+
+#. module: lcc_cyclos_base
+#: code:addons/lcc_cyclos_base/models/cyclos_sync_plan.py:0
+msgid "The selected companies are no longer available for this import."
+msgstr "Les sociétés sélectionnées ne sont plus disponibles pour cet import."
+
+#. module: lcc_cyclos_base
+#: code:addons/lcc_cyclos_base/models/cyclos_sync_plan.py:0
+#, python-format
+msgid "Odoo changed fields that did not match the import plan: %s"
+msgstr "Odoo a modifié des champs d’une manière non prévue par le plan d’import : %s"
+
+#. module: lcc_cyclos_base
+#: code:addons/lcc_cyclos_base/models/wallet.py:0
+#, python-format
+msgid "The value exceeds the field limit of %s characters."
+msgstr "La valeur dépasse la limite de %s caractères du champ."
 
 #. module: lcc_cyclos_base
 #: model:ir.model.fields,field_description:lcc_cyclos_base.field_res_alt_currency__cyclos_user_sync_auto

@@ -87,6 +87,9 @@
                   <button name="cyclos_sync_all_user_fields" type="object"
                       string="Preview synchronization of all Cyclos users" class="btn-secondary"
                       attrs="{'invisible': [('id', '=', False)]}" />
+                  <button name="cyclos_preview_import_all" type="object"
+                      string="Preview import of all Cyclos users" class="btn-secondary"
+                      attrs="{'invisible': [('id', '=', False)]}" />
                 </page>
               </notebook>
             </xpath>

@@ -5,11 +5,12 @@ from hashlib import sha256
 from uuid import uuid4
 
 import requests
-from odoo import _, api, fields, models
+from odoo import SUPERUSER_ID, _, api, fields, models
 from odoo.exceptions import AccessError, UserError
 from odoo.osv import expression
 from odoo.sql_db import db_connect
-from psycopg2 import Error as DatabaseError
+from psycopg2 import Error as DatabaseError, IntegrityError, DataError
+from psycopg2 import sql
 
 from .wallet import CYCLOS_USER_SYNC_CRON, CYCLOS_USER_SYNC_TIMEOUT
 
@@ -71,7 +72,22 @@ class CyclosUserSync(models.Model):
     origin = fields.Selection(
         [("manual", "Manual"), ("automatic", "Automatic")], required=True
     )
-    _workflow_defaults = dict(origin="manual", entry_ids=[])
+    direction = fields.Selection(
+        [("export", "Export to Cyclos"), ("import", "Import from Cyclos")],
+        required=True,
+        default="export",
+    )
+    import_notes = fields.Text("Mappings not imported")
+    queued_by_id = fields.Many2one("res.users", string="Import queued by")
+    build_company_ids = fields.Json("Companies selected for import preview")
+    apply_company_ids = fields.Json("Companies selected for import apply")
+    _workflow_defaults = dict(origin="manual", direction="export", import_notes=False,
+                              queued_by_id=False, entry_ids=[],
+                              build_company_ids=False, apply_company_ids=False)
+    _sql_constraints = [
+        ("automatic_export_only", "CHECK(origin != 'automatic' OR direction = 'export')",
+         "Only exports to Cyclos can be automatic."),
+    ]
     entry_ids = fields.One2many("cyclos.user.sync.entry", "plan_id", string="Entries")
     total_count = fields.Integer("Total entries", compute="_compute_progress")
     built_count = fields.Integer("Built entries", compute="_compute_progress")
@@ -87,12 +103,15 @@ class CyclosUserSync(models.Model):
             plan.applied_count = states.count("applied")
 
     @api.model
-    def _new_plan(self, currency, wallets, origin):
+    def _new_plan(self, currency, wallets, origin, direction="export", notes=""):
         """Store pending entries for the selected wallets and return their plan."""
         return self._workflow().create(
             {
                 "currency_id": currency.id,
                 "origin": origin,
+                "direction": direction,
+                "build_company_ids": self.env.companies.ids if direction == "import" else False,
+                "import_notes": notes,
                 "entry_ids": [
                     fields.Command.create({"wallet_id": wallet.id, "state": "pending"})
                     for wallet in wallets
@@ -101,7 +120,7 @@ class CyclosUserSync(models.Model):
         )
 
     @api.model
-    def _preview(self, currency, wallets, single=False):
+    def _preview(self, currency, wallets, single=False, direction="export"):
         """Build or queue a manual plan and return its creation notification."""
         wallets._check_cyclos_wallet_write_access()
         if any(wallet.type != "cyclos" or not wallet.cyclos_id for wallet in wallets):
@@ -110,10 +129,16 @@ class CyclosUserSync(models.Model):
         wallets = wallets.filtered_domain(currency._cyclos_sync_scope())
         if single and not wallets:
             raise UserError(_("This wallet is outside the Cyclos synchronization scope."))
+        message = False
         if wallets:
-            plan = self._new_plan(currency, wallets, "manual")
+            notes = ""
+            if direction == "import":
+                message, notes = self._import_notification(currency, None)
+            plan = self._new_plan(currency, wallets, "manual", direction, notes)
             if len(wallets) == 1:
                 plan.entry_ids._build()
+                if direction == "import":
+                    message, _single_notes = self._import_notification(currency, wallets)
             else:
                 self.env.ref(CYCLOS_USER_SYNC_CRON)._trigger()
         return {
@@ -121,7 +146,7 @@ class CyclosUserSync(models.Model):
             "tag": "display_notification",
             "params": {
                 "title": _("Cyclos user synchronization"),
-                "message": (
+                "message": message or (
                     _("Synchronization plan created for %(count)s of %(total)s user(s).")
                     % {"count": len(wallets), "total": total}
                     if wallets else _("No existing Cyclos wallet matches the scope.")
@@ -129,6 +154,47 @@ class CyclosUserSync(models.Model):
                 "type": "success" if wallets else "warning",
             },
         }
+
+    @api.model
+    def _import_notification(self, currency, wallet):
+        """Count configured mappings, across the union of groups for bulk plans."""
+        ## As with export's stored computation, read administrator-only mapping
+        ## configuration; the wallet and contact keep their own access checks.
+        currency = currency.sudo()
+        if wallet:
+            chosen, skipped = currency._cyclos_user_lines(
+                wallet.cyclos_group_id
+            )._cyclos_import_selection()
+            count = len(chosen)
+        else:
+            winners, omissions = set(), {}
+            groups = currency.cyclos_user_field_ids.group_ids
+            for group in [self.env["cyclos.group"], *groups]:
+                chosen, skipped = currency._cyclos_user_lines(
+                    group
+                )._cyclos_import_selection()
+                winners.update(line.id for line, _target in chosen)
+                omissions.update({line.id: (line, kind, reason)
+                                  for line, kind, reason in skipped})
+            skipped = [item for key, item in omissions.items() if key not in winners]
+            count = len(winners)
+        counts = {
+            "importable": count,
+            "export_only": sum(kind == "export_only" for _, kind, _ in skipped),
+            "duplicate": sum(kind == "duplicate" for _, kind, _ in skipped),
+        }
+        message = _("Mapping lines: %(importable)s importable, %(export_only)s export-only, "
+                    "%(duplicate)s duplicate.") % counts
+        if not wallet:
+            message += " " + _("Counts cover the union of all groups. Per-wallet differences "
+                               "appear as the entries are built.")
+        return message, self._format_import_notes(skipped)
+
+    @staticmethod
+    def _format_import_notes(skipped):
+        """Describe skipped line paths without including member profile values."""
+        return "\n".join(f"{line.name} → {line.value}: {reason}"
+                         for line, _kind, reason in skipped)
 
     def _checked_action(self):
         """Require the original wallet or currency permissions before acting.
@@ -170,6 +236,11 @@ class CyclosUserSync(models.Model):
             for entry in ready:
                 entry._apply()
         elif ready:
+            if self.direction == "import":
+                self._workflow().write({
+                    "queued_by_id": self.env.uid,
+                    "apply_company_ids": self.env.companies.ids,
+                })
             ready._workflow().write({"state": "queued"})
             self.env.ref(CYCLOS_USER_SYNC_CRON)._trigger()
         return True
@@ -260,6 +331,7 @@ class CyclosUserSync(models.Model):
         if capacity:
             attempts = Entry.search([
                 ("wallet_id.cyclos_user_sync_needed", "=", True),
+                ("plan_id.direction", "=", "export"),
                 "|", ("plan_id.origin", "=", "automatic"), ("state", "=", "applied"),
             ], order="write_date desc, id desc")
             latest = {}
@@ -295,10 +367,11 @@ class CyclosUserSync(models.Model):
         for entry in entries:
             automatic = entry.plan_id.origin == "automatic"
             currency_id = entry.plan_id.currency_id.id
-            if currency_id not in unreachable:
-                offline = entry._build() if entry.state == "pending" else False
+            local_apply = entry.plan_id.direction == "import" and entry.state == "queued"
+            if currency_id not in unreachable or local_apply:
+                offline = entry._queue_as_actor("_build") if entry.state == "pending" else False
                 if entry.state == "queued" or (entry.state == "ready" and automatic):
-                    offline = entry._apply(durable=not testing)
+                    offline = entry._queue_as_actor("_apply", durable=not testing)
                 if offline:
                     unreachable.add(currency_id)
             if entry.state in ("failed", "stale", "partial", "uncertain"):
@@ -314,8 +387,10 @@ class CyclosUserSync(models.Model):
             if not testing:
                 self.env.cr.commit()
         remaining = [("plan_id.currency_id", "not in", list(unreachable))]
-        if Entry.search_count(pending + remaining) or Wallet.search_count(
-            due + [("alt_currency_id", "not in", list(unreachable | failures))]
+        if Entry.search_count([("plan_id.direction", "=", "import"), ("state", "=", "queued")]) or (
+            Entry.search_count(pending + remaining) or Wallet.search_count(
+                due + [("alt_currency_id", "not in", list(unreachable | failures))]
+            )
         ):
             self.env.ref(CYCLOS_USER_SYNC_CRON)._trigger()
 
@@ -381,6 +456,9 @@ class CyclosUserSyncEntry(models.Model):
     sending_token = fields.Char("Current Cyclos send marker")
     read_started_at = fields.Float("Cyclos read time for this plan entry")
     uncertain_at = fields.Float("Time the Cyclos outcome became uncertain")
+    odoo_writes = fields.Json("Stored Odoo field changes")
+    import_notes = fields.Text("Mappings skipped for this wallet")
+    written_count = fields.Integer("Odoo fields written")
     error = fields.Text("Error")
     line_ids = fields.One2many(
         "cyclos.user.sync.line", "entry_id", string="Field changes"
@@ -390,8 +468,36 @@ class CyclosUserSyncEntry(models.Model):
         values_snapshot=False, remote_id=False, server_url=False, login_fingerprint=False,
         principal_type=False, accepted_count=0, requests=False, address_enabled_fields=False,
         sending_token=False, read_started_at=0, uncertain_at=0,
+        odoo_writes=False, import_notes=False, written_count=0,
         error=False, line_ids=[],
     )
+
+    def _queue_as_actor(self, operation, **kwargs):
+        """Run imports under the requester's rights; record any access refusal."""
+        if self.plan_id.direction != "import":
+            return getattr(self, operation)(**kwargs)
+        user = self.plan_id.create_uid if operation == "_build" else self.plan_id.queued_by_id
+        if not user or (not user.active and user.id != SUPERUSER_ID):
+            self._record_error(_("The import requester is no longer available."), "refused")
+            return
+        companies = (self.plan_id.build_company_ids if operation == "_build"
+                     else self.plan_id.apply_company_ids)
+        if not companies or set(companies) - set(user.company_ids.ids):
+            self._record_error(_("The selected companies are no longer available for this import."), "refused")
+            return
+        try:
+            with self.env.cr.savepoint():
+                actor_entry = self.with_user(user).with_context(allowed_company_ids=companies)
+                return getattr(actor_entry, operation)(**kwargs)
+        except AccessError as error:
+            self._record_error(error, "refused")
+
+    def _import_blocked_by_auto(self, currency):
+        """Refuse imports while changes could trigger unreviewed exports."""
+        if self.plan_id.direction == "import" and currency.cyclos_user_sync_auto:
+            self._record_error(_("Turn off automatic synchronization before importing."), "refused")
+            return True
+        return False
 
     def _lock(self):
         """Serialize changes to this entry and discard cached pre-lock state."""
@@ -416,7 +522,7 @@ class CyclosUserSyncEntry(models.Model):
 
     def _is_frozen(self):
         """Whether changing this attempt could destroy remote-write evidence."""
-        return self.state in FROZEN_STATES or bool(self.accepted_count) or (
+        return self.state in FROZEN_STATES or bool(self.accepted_count or self.written_count) or (
             self.state == "applied" and bool(self.requests)
         )
 
@@ -457,7 +563,7 @@ class CyclosUserSyncEntry(models.Model):
         if self.state != "pending":
             return
         currency = self._lock_currency()
-        if self._auto_disabled(currency):
+        if self._auto_disabled(currency) or self._import_blocked_by_auto(currency):
             return
         wallet = self.wallet_id
         if not self._target_matches():
@@ -489,12 +595,21 @@ class CyclosUserSyncEntry(models.Model):
             group_id=wallet.cyclos_group_id.id,
         )
         try:
-            if wallet.cyclos_user_values_error:
-                raise UserError(wallet.cyclos_user_values_error)
-            lines, planned_requests, enabled_fields = wallet._cyclos_prepare_user_fields(
-                json.loads(snapshot)
-            )
-            vals["address_enabled_fields"] = enabled_fields
+            if self.plan_id.direction == "import":
+                vals["odoo_writes"] = []
+                chosen, skipped = currency.sudo()._cyclos_user_lines(
+                    wallet.cyclos_group_id
+                )._cyclos_import_selection()
+                lines, vals["odoo_writes"], unavailable = wallet._cyclos_prepare_import(chosen)
+                vals["import_notes"] = self.plan_id._format_import_notes(skipped + unavailable)
+                planned_requests = []
+            else:
+                if wallet.cyclos_user_values_error:
+                    raise UserError(wallet.cyclos_user_values_error)
+                lines, planned_requests, enabled_fields = wallet._cyclos_prepare_user_fields(
+                    json.loads(snapshot)
+                )
+                vals["address_enabled_fields"] = enabled_fields
         except (AccessError, DatabaseError):
             raise
         except Exception as error:
@@ -514,12 +629,14 @@ class CyclosUserSyncEntry(models.Model):
             return
         wallet = self.wallet_id
         currency = self._lock_currency()
-        if self._auto_disabled(currency):
+        if self._auto_disabled(currency) or self._import_blocked_by_auto(currency):
             return
         if not self._target_matches():
             self._mark_stale()
             return
         wallet._check_cyclos_wallet_write_access()
+        if self.plan_id.direction == "import":
+            return self._apply_import(wallet, currency)
         ## If a concurrent transaction updated the wallet or its server under
         ## this snapshot, fail before HTTP, not on the final bookkeeping write.
         original_state = self.state
@@ -600,6 +717,121 @@ class CyclosUserSyncEntry(models.Model):
         })
         self._workflow().write({"state": "applied"})
 
+    def _apply_import(self, wallet, currency):
+        """Check every stored before-value, then write both records atomically."""
+        self._lock_wallet(wallet)
+        if (
+            not self._target_matches()
+            or wallet.partner_id != self.holder_id
+            or wallet.cyclos_id != self.remote_id
+            or wallet.cyclos_group_id != self.group_id
+            or not self._connection_matches(currency)
+            or self._would_erase_protected_fields(currency)
+        ):
+            self._mark_stale()
+            return
+        contact = wallet.partner_id
+        records = {"wallet": wallet, "contact": contact}
+        if any(change["target"] == "contact" for change in self.odoo_writes or ()):
+            self.env.cr.execute(
+                "SELECT id FROM res_partner WHERE id = %s FOR NO KEY UPDATE", [contact.id]
+            )
+            contact.invalidate_recordset()
+        try:
+            with self.env.cr.savepoint():
+                updates = {"wallet": {}, "contact": {}}
+                for change in self.odoo_writes or ():
+                    role, name = change["target"], change["field"]
+                    record = records[role]
+                    field = record._fields.get(name)
+                    Mapping = self.env["res.alt.currency.cyclos.user.field"]
+                    if not Mapping._cyclos_import_safe_field(role, name, field) or (
+                        role == "contact" and wallet._cyclos_import_propagation(name)
+                    ):
+                        self._mark_stale()
+                        return
+                    kind = field.type
+                    current = wallet._cyclos_import_current(record, name)
+                    if wallet._cyclos_import_equal(current, change["value"], kind):
+                        continue
+                    if not wallet._cyclos_import_equal(current, change["before"], kind):
+                        self._mark_stale()
+                        return
+                    updates[role][name] = change["value"]
+                for role, values in updates.items():
+                    if not values:
+                        continue
+                    payload = dict(values)
+                    if role == "contact" and {
+                        "street", "zip", "city", "state_id", "country_id",
+                    } & payload.keys():
+                        ## base_geolocalize clears both unless both are supplied.
+                        for name in ("partner_latitude", "partner_longitude"):
+                            if name not in payload:
+                                payload[name] = wallet._cyclos_import_current(contact, name)
+                    updates[role] = payload
+                before = {role: self._import_guard_snapshot(record)
+                          for role, record in records.items()}
+                for role, payload in updates.items():
+                    if payload:
+                        records[role].write(payload)
+                written_count = self._verify_import_writes(records, before, wallet)
+                self._workflow().write({
+                    "state": "applied",
+                    "written_count": written_count,
+                })
+        except (UserError, IntegrityError, DataError) as error:
+            self._record_error(error, "refused")
+
+    def _import_guard_snapshot(self, record):
+        """Fingerprint stored columns, without reading protected field values into Odoo."""
+        record.flush_recordset()
+        names = [name for name, field in record._fields.items()
+                 if field.store and not (field.compute or field.related or field.company_dependent)
+                 and name not in ("write_date", "write_uid")]
+        self.env.cr.execute(sql.SQL(
+            "SELECT key, md5(CASE WHEN key IN ('partner_latitude', 'partner_longitude') "
+            "THEN COALESCE(NULLIF(value::text, 'null')::double precision, 0)::text "
+            "ELSE value::text END) FROM {} AS row "
+            "CROSS JOIN LATERAL jsonb_each(to_jsonb(row)) "
+            "WHERE row.id = %s AND key = ANY(%s)"
+        ).format(sql.Identifier(record._table)), [record.id, names])
+        result = dict(self.env.cr.fetchall())
+        for name in names:
+            field = record._fields[name]
+            if field.type != "many2many":
+                continue
+            self.env.cr.execute(sql.SQL(
+                "SELECT md5(COALESCE(string_agg({col}::text, ',' ORDER BY {col}), '')) "
+                "FROM {table} WHERE {owner} = %s"
+            ).format(col=sql.Identifier(field.column2), table=sql.Identifier(field.relation),
+                     owner=sql.Identifier(field.column1)), [record.id])
+            result[name] = self.env.cr.fetchone()[0]
+        return result
+
+    def _verify_import_writes(self, records, before, wallet):
+        """Refuse the entire savepoint if Odoo stored an unplanned change."""
+        after = {role: self._import_guard_snapshot(record) for role, record in records.items()}
+        planned = {"wallet": set(), "contact": set()}
+        unexpected = []
+        for change in self.odoo_writes or ():
+            role, name = change["target"], change["field"]
+            planned[role].add(name)
+            record = records[role]
+            record.invalidate_recordset([name])
+            value = wallet._cyclos_import_current(record, name)
+            if not wallet._cyclos_import_equal(value, change["value"], record._fields[name].type):
+                unexpected.append(f"{role}.{name}")
+        for role, values in after.items():
+            for name in (values.keys() | before[role].keys()) - planned[role]:
+                if values.get(name) != before[role].get(name):
+                    unexpected.append(f"{role}.{name}")
+        if unexpected:
+            raise UserError(_("Odoo changed fields that did not match the import plan: %s")
+                            % ", ".join(sorted(unexpected)))
+        return sum(before[role].get(name) != after[role].get(name)
+                   for role, names in planned.items() for name in names)
+
     def _commit_sending(self):
         """Save the send marker or accepted prefix and reacquire the locks."""
         self.env.cr.commit()
@@ -650,7 +882,7 @@ class CyclosUserSyncEntry(models.Model):
         )
 
     def _connection_matches(self, currency):
-        """Compare the server and authentication identity for this export."""
+        """Compare the server and authentication identity for either direction."""
         return (currency.cyclos_server_url == self.server_url
                 and self.login_fingerprint == self._login_fingerprint(currency)
                 and self.principal_type == currency.cyclos_server_principal_type)
@@ -681,6 +913,8 @@ class CyclosUserSyncEntry(models.Model):
         if state == "uncertain":
             values["uncertain_at"] = self.plan_id._queue_event_time()
         self._workflow().write(values)
+        if self.plan_id.direction == "import":
+            return
         wallet = self.wallet_id
         refused = (
             self.values_snapshot

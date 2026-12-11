@@ -679,6 +679,14 @@ class AlternativeCurrency(models.Model):
 
     def cyclos_sync_all_user_fields(self):
         """Create a synchronization plan for the currency's existing users."""
+        return self._cyclos_preview_all("export")
+
+    def cyclos_preview_import_all(self):
+        """Queue an import preview for the currency's existing users."""
+        return self._cyclos_preview_all("import")
+
+    def _cyclos_preview_all(self, direction):
+        """Check currency write access and preview all eligible existing users."""
         self.ensure_one()
         ## A currency form button calling Cyclos as its administrator for
         ## every wallet: only the users who may change the currency.
@@ -691,7 +699,7 @@ class AlternativeCurrency(models.Model):
                 ("cyclos_id", "!=", False),
             ]
         )
-        return self.env["cyclos.user.sync"]._preview(self, wallets)
+        return self.env["cyclos.user.sync"]._preview(self, wallets, direction=direction)
 
     def build_cyclos_error_message(self, e):
         json_error = e.response.json()

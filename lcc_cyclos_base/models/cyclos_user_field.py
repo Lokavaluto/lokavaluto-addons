@@ -269,6 +269,62 @@ class CyclosUserField(models.Model):
         "same Cyclos field for all groups.",
     )
 
+    def cyclos_importability(self):
+        """Return whether the mapping is reversible and a reason if it is not."""
+        self.ensure_one()
+        self.check_access_rights("read")
+        self.check_access_rule("read")
+        target, reason = self._cyclos_import_target()
+        return bool(target), reason
+
+    def _cyclos_import_target(self):
+        """Return (record role, field name) for a writable local scalar path."""
+        self.ensure_one()
+        path = self.value.strip().removeprefix("=").strip().split(".")
+        if len(path) == 1 and path[0].isidentifier():
+            role, model, name = "wallet", "res.partner.backend", path[0]
+        elif len(path) == 2 and path[0] == "partner_id" and path[1].isidentifier():
+            role, model, name = "contact", "res.partner", path[1]
+        else:
+            return None, _("Only plain fields of this wallet or contact can be imported.")
+        field = self.env[model]._fields.get(name)
+        if not self._cyclos_import_safe_field(role, name, field):
+            return None, _("The destination is not a writable stored scalar field.")
+        return (role, name), False
+
+    @staticmethod
+    def _cyclos_import_safe_field(role, name, field):
+        """Exclude fields with writes beyond their stored scalar value."""
+        if role == "wallet" and name != "cyclos_login":
+            return False  ## Other wallet fields control identity or bookkeeping.
+        if role == "contact" and (
+            name in ("active", "is_company", "type")  ## Archive, company and address hierarchy.
+            or name.startswith("signup_")  ## Account invitations and tokens.
+        ):
+            return False
+        return bool(field and not (
+            not field.store or field.related or field.automatic or field.company_dependent
+            or field.compute or field.readonly or field.groups  ## Inverses and restricted data.
+            or field.type not in (
+                "char", "text", "integer", "float", "boolean", "date", "datetime",
+                "selection",
+            )
+        ))
+
+    def _cyclos_import_selection(self):
+        """Choose the first eligible mapping per target, with reasons for omissions."""
+        chosen, skipped, seen = [], [], set()
+        for line in self.sorted(lambda line: (line.sequence, line.id)):
+            target, reason = line._cyclos_import_target()
+            if not target:
+                skipped.append((line, "export_only", reason))
+            elif target in seen:
+                skipped.append((line, "duplicate", _("An earlier line targets the same field.")))
+            else:
+                seen.add(target)
+                chosen.append((line, target))
+        return chosen, skipped
+
     @api.constrains("name")
     def _check_cyclos_field(self):
         """Refuse Cyclos fields that Odoo cannot set through the lines."""
