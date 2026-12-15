@@ -40,9 +40,11 @@ CYCLOS_USER_VALUES_DEPENDS = (
     "type",
     "alt_currency_id",
     "cyclos_group_id",
-    "alt_currency_id.cyclos_user_field_ids.name",
-    "alt_currency_id.cyclos_user_field_ids.value",
-    "alt_currency_id.cyclos_user_field_ids.group_ids",
+    "alt_currency_id.cyclos_user_mapping_id",
+    "alt_currency_id.cyclos_user_mapping_id.line_ids.sequence",
+    "alt_currency_id.cyclos_user_mapping_id.line_ids.name",
+    "alt_currency_id.cyclos_user_mapping_id.line_ids.value",
+    "alt_currency_id.cyclos_user_mapping_id.line_ids.group_ids",
 )
 ## Cyclos user fields of a currency without mapping.
 NO_CYCLOS_USER_VALUES = dump_cyclos_values({})

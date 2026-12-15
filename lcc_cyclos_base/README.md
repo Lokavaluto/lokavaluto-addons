@@ -97,16 +97,21 @@ Cyclos`` then completes these groups with their Cyclos id and label.
 
 ### Fields of Cyclos users
 
-The ``Cyclos user fields`` tab of the currency lists fields of the Cyclos
-users that Odoo computes from their wallet (``res.partner.backend``):
-each line gives a Cyclos field and a value. Odoo sends them when it
-creates the Cyclos user, then each time they change, and when the
-``Synchronize to Cyclos`` button of a wallet, or ``Synchronize all Cyclos
-users`` of the currency, is used. They are the only source of the fields
-of Cyclos users: Odoo sends no name, e-mail, login or address that no
-line gives.
+**Digital currencies → Configuration → Cyclos mappings** lists named,
+copyable mappings. A mapping belongs to one currency and contains ordered
+lines giving a Cyclos field, a value computed from the wallet
+(``res.partner.backend``), and optional Cyclos groups. On the currency's
+**Cyclos user fields** tab, **Mapping used to create wallets** selects the
+mapping Odoo uses to create Cyclos users and to compute the fields of
+existing ones. **Mappings** lists the currency's mappings.
+Wallet creation requires a selected
+mapping. Odoo sends no name, e-mail, login or address that no line gives.
 
-A new Cyclos currency gets these lines, giving what Odoo sent before the
+Odoo sends the computed fields when it creates the Cyclos user, then each
+time they change, and when the ``Synchronize to Cyclos`` button of a
+wallet, or ``Synchronize all Cyclos users`` of the currency, is used.
+
+A new Cyclos currency gets an elected mapping with these lines, giving what Odoo sent before the
 lines existed (the e-mail address Odoo needs anyway, to send the new
 member their login):
 
@@ -204,7 +209,7 @@ Saving the change does not wait for Cyclos: Odoo wakes the action up
 when the change is saved (it needs cron workers, ``--max-cron-threads``
 above 0), and the action also runs every hour. So:
 
-- changing the lines of the tab changes every Cyclos user of the
+- changing the elected mapping or its lines changes every Cyclos user of the
   currency whose computed fields change, within minutes; so does a
   change of the group of a wallet, when Odoo reads it from Cyclos (a
   group changed in Cyclos alone sends nothing until Odoo sends the
@@ -231,14 +236,14 @@ above 0), and the action also runs every hour. So:
 Updating the module to version 16.0.1.6.0 records the current computed
 fields of existing wallets as sent: the update itself sends nothing.
 
-Updating the module to version 16.0.1.8.0 adds the lines above to each
-Cyclos currency, but those of the Cyclos fields it already lists. The
-computed fields of existing wallets change, so Odoo then sends them:
-the name, e-mail and default address of every existing member are
-replaced by those of their contact in Odoo. To keep some of them, archive
-the scheduled action "Wallet: send the Cyclos user fields that changed"
-before updating, remove the lines Odoo must not send, then restore the
-action. On a Cyclos instance whose address configuration does not use
+Version 16.0.1.14.0 moves existing lines to a mapping named after each
+currency and elects it. Empty tables get the default lines above. Upgrades
+from before 16.0.1.8.0 also add defaults for fields not already mapped.
+The update itself sends nothing. Odoo computes the added lines for a
+wallet the next time a field it reads changes, and then sends them: the
+name, e-mail and default address of that member are replaced by those of
+their contact in Odoo. Remove the lines Odoo must not send before that.
+On a Cyclos instance whose address configuration does not use
 ``addressLine2``, Odoo refuses to send the members' fields until the
 ``address.addressLine2`` line is removed.
 

@@ -56,17 +56,16 @@ class TestCyclosUserFieldsDefaults(CyclosUserFieldsCase):
 
     def test_new_cyclos_currency_gets_the_default_lines(self):
         currency = self._default_currency()
-        self.assertEqual(currency.cyclos_user_field_ids.mapped("name"), DEFAULT_NAMES)
-        self.assertFalse(currency.cyclos_user_field_ids.group_ids)
+        self.assertEqual(currency.cyclos_user_mapping_id.line_ids.mapped("name"), DEFAULT_NAMES)
+        self.assertFalse(currency.cyclos_user_mapping_id.line_ids.group_ids)
 
-    def test_choosing_the_cyclos_engine_in_the_form_fills_the_default_lines(self):
+    def test_choosing_the_cyclos_engine_in_the_form_elects_a_default_mapping_on_save(self):
         form = Form(self.env["res.alt.currency"])
+        form.name = "Cyclos form currency"
+        form.ident = "form-currency"
         form.engine = "cyclos"
-        names = []
-        for index in range(len(form.cyclos_user_field_ids)):
-            with form.cyclos_user_field_ids.edit(index) as line:
-                names.append(line.name)
-        self.assertEqual(names, DEFAULT_NAMES)
+        currency = form.save()
+        self.assertEqual(currency.cyclos_user_mapping_id.line_ids.mapped("name"), DEFAULT_NAMES)
 
     def test_default_lines_send_what_odoo_sent_before(self):
         partner = self._holder(
@@ -195,8 +194,8 @@ class TestCyclosUserFieldsDefaults(CyclosUserFieldsCase):
     def _migrate(self):
         path = get_module_path("lcc_cyclos_base")
         spec = importlib.util.spec_from_file_location(
-            "lcc_cyclos_base_post_migrate_16_0_1_8_0",
-            os.path.join(path, "migrations", "16.0.1.8.0", "post-migrate.py"),
+            "lcc_cyclos_base_post_migrate_16_0_1_14_0",
+            os.path.join(path, "migrations", "16.0.1.14.0", "post-migrate.py"),
         )
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
@@ -206,9 +205,13 @@ class TestCyclosUserFieldsDefaults(CyclosUserFieldsCase):
         currency = self._currency({"name": "cyclos_login", "city": "partner_id.city"})
         wallet = self._wallet(currency)
         wallet.cyclos_user_values_sent = wallet.cyclos_user_values
+        self.env.flush_all()
         self._migrate()
-        lines = {line.name: line.value for line in currency.cyclos_user_field_ids}
+        self.env.invalidate_all()
+        lines = {line.name: line.value for line in currency.cyclos_user_mapping_id.line_ids}
         self.assertEqual(set(lines), {"city", *DEFAULT_NAMES})
         self.assertEqual(lines["name"], "cyclos_login")
         self.assertEqual(lines["email"], "partner_id.email")
+        ## The migration leaves wallet columns alone; the next computation sees the additions.
+        wallet.modified(["alt_currency_id"])
         self.assertTrue(wallet.cyclos_user_sync_needed)

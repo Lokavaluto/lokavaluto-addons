@@ -141,9 +141,9 @@ class TestCyclosGroups(CyclosUserFieldsCase):
     def test_group_named_by_a_line_cannot_be_deleted(self):
         currency = self._currency()
         group = currency._cyclos_group(REGISTRATION_GROUPS[1])
-        currency.write(
+        currency.cyclos_user_mapping_id.write(
             {
-                "cyclos_user_field_ids": [
+                "line_ids": [
                     (0, 0, {"name": "pro", "value": '"yes"', "group_ids": [(6, 0, group.ids)]})
                 ]
             }

@@ -48,38 +48,21 @@
                   </group>
                 </page>
                 <page name="cyclos_user_fields" string="Cyclos user fields">
-                  <p class="text-muted">
-                    Fields of the Cyclos users of this currency, computed by Odoo
-                    from their wallet: sent when the Cyclos user is created, then
-                    each time they change. <b>Cyclos field</b>: <code>name</code>,
-                    <code>username</code>, <code>email</code> or the internal name
-                    of a custom field. <b>Value</b>: the name of a field of the
-                    wallet (<code>cyclos_login</code>), or a Python expression where
-                    the fields of the wallet are names and <code>record</code> is the
-                    wallet (<code>partner_id.city</code>,
-                    <code>partner_id.create_date.date()</code>); a value starting
-                    with <code>=</code> is always an expression. Only fields can be
-                    read. An empty value empties the Cyclos field; a Cyclos field
-                    not listed here is left as it is.
-                  </p>
                   <p class="alert alert-warning" role="alert">
-                    Changing these lines changes the fields of every Cyclos user
-                    of this currency whose computed values change: Odoo sends them
-                    within minutes.
+                    Changing the selected mapping or its lines changes the fields of
+                    every Cyclos user of this currency whose computed values change:
+                    Odoo sends them within minutes.
                   </p>
-                  <field name="cyclos_user_field_ids" nolabel="1">
-                    <tree editable="bottom">
-                      <field name="sequence" widget="handle" />
-                      <field name="currency_id" invisible="1" />
-                      <field name="name" />
-                      <field name="value" />
-                      <field name="group_ids" widget="many2many_tags"
-                          options="{'no_create': True}" />
-                    </tree>
-                  </field>
+                  <group groups="base.group_user">
+                    <field name="cyclos_user_mapping_id" options="{'no_create': True, 'no_open': True}" />
+                  </group>
                   <group>
                     <field name="cyclos_user_paths" />
                   </group>
+                  <button name="%(action_cyclos_user_mapping)d" type="action"
+                      string="Mappings" class="btn-secondary" groups="base.group_user"
+                      context="{'search_default_currency_id': id, 'default_currency_id': id}"
+                      attrs="{'invisible': [('id', '=', False)]}" />
                   <button name="cyclos_sync_all_user_fields" type="object"
                       string="Synchronize all Cyclos users" class="btn-secondary"
                       confirm="Send the computed fields of every Cyclos user of this currency to Cyclos?"

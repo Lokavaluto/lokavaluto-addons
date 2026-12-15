@@ -12,6 +12,9 @@ def migrate(cr, version):
     sends them to Cyclos once updated."""
     env = api.Environment(cr, SUPERUSER_ID, {"active_test": False})
     Currency = env["res.alt.currency"]
+    if "cyclos_user_mapping_id" in Currency._fields:
+        ## The 1.14 migration adds missing default names on the new mappings.
+        return
     for currency in Currency.search([("engine", "=", "cyclos")]):
         commands = Currency._default_cyclos_user_field_commands(
             set(currency.cyclos_user_field_ids.mapped("name"))

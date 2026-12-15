@@ -103,9 +103,9 @@ class TestCyclosUserFieldsSync(CyclosUserFieldsCase):
         wallet = self._synced_wallet({"city": "partner_id.city"})
         currency = wallet.alt_currency_id
         professional = currency._cyclos_group(PROFESSIONAL)
-        currency.write(
+        currency.cyclos_user_mapping_id.write(
             {
-                "cyclos_user_field_ids": [
+                "line_ids": [
                     (0, 0, {"name": "pro", "value": '"yes"', "group_ids": [(6, 0, professional.ids)]})
                 ]
             }
@@ -153,7 +153,7 @@ class TestCyclosUserFieldsSync(CyclosUserFieldsCase):
     def test_mapping_change_recomputes_the_wallets_and_watched_fields(self):
         wallet = self._synced_wallet({"city": "partner_id.city"})
         currency = wallet.alt_currency_id
-        currency.cyclos_user_field_ids.value = "partner_id.zip"
+        currency.cyclos_user_mapping_id.line_ids.value = "partner_id.zip"
         self._commit()
         self.assertEqual(currency.cyclos_user_paths.split(), ["partner_id.zip"])
         self.assertEqual(json.loads(wallet.cyclos_user_values), {"city": ""})
@@ -167,8 +167,8 @@ class TestCyclosUserFieldsSync(CyclosUserFieldsCase):
         currency = self._currency()
         self._wallet(currency)
         with self.assertRaisesRegex(UserError, r"partner_id\.self"):
-            currency.write(
-                {"cyclos_user_field_ids": [(0, 0, {"name": "city", "value": "partner_id.self.city"})]}
+            currency.cyclos_user_mapping_id.write(
+                {"line_ids": [(0, 0, {"name": "city", "value": "partner_id.self.city"})]}
             )
 
     def test_failing_evaluation_does_not_block_saving(self):

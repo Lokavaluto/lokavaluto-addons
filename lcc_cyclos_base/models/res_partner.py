@@ -77,7 +77,7 @@ class ResPartner(models.Model):
         """Create the Cyclos user and wallet of each partner.
 
         The fields of the user, and its address, are those that the
-        mapping of the currency gives, for the group of the matching group
+        elected mapping of the currency gives, for the group of the matching group
         rule; Odoo refuses to create a user lacking a field that Cyclos
         requires. Cyclos sends no e-mail. Odoo gives the user a random password
         that Cyclos marks as to be changed, keeps it on the wallet, and
@@ -92,6 +92,12 @@ class ResPartner(models.Model):
                     "%s has no Cyclos web address: set it on the currency "
                     "before creating Cyclos wallets."
                 )
+                % alt_currency_id.display_name
+            )
+        if not alt_currency_id.cyclos_user_mapping_id:
+            raise UserError(
+                _("%s has no Cyclos mapping: set 'Mapping used to create wallets' "
+                  "on the currency before creating Cyclos wallets.")
                 % alt_currency_id.display_name
             )
         for record in self:

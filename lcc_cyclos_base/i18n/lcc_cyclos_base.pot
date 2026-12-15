@@ -51,14 +51,6 @@ msgid "Block Cyclos Wallet"
 msgstr ""
 
 #. module: lcc_cyclos_base
-#: model_terms:ir.ui.view,arch_db:lcc_cyclos_base.res_alt_currency_cyclos_view_form
-msgid ""
-"Changing these lines changes the fields of every Cyclos user\n"
-"                    of this currency whose computed values change: Odoo sends them\n"
-"                    within minutes."
-msgstr ""
-
-#. module: lcc_cyclos_base
 #: model:ir.model.fields,field_description:lcc_cyclos_base.field_res_company__cyclos_client_token
 msgid "Client token auth for cyclos server"
 msgstr ""
@@ -545,6 +537,7 @@ msgstr ""
 #: model:ir.model.fields,field_description:lcc_cyclos_base.field_create_cyclos_wallet__alt_currency_id
 #: model:ir.model.fields,field_description:lcc_cyclos_base.field_cyclos_group_rule__alt_currency_id
 #: model:ir.model.fields,field_description:lcc_cyclos_base.field_cyclos_group_rule_preview__alt_currency_id
+#: model:ir.model.fields,field_description:lcc_cyclos_base.field_cyclos_user_mapping__currency_id
 msgid "Currency"
 msgstr ""
 
@@ -601,6 +594,7 @@ msgstr ""
 
 #. module: lcc_cyclos_base
 #: model:ir.model.fields,field_description:lcc_cyclos_base.field_cyclos_group_rule__name
+#: model:ir.model.fields,field_description:lcc_cyclos_base.field_cyclos_user_mapping__name
 msgid "Name"
 msgstr ""
 
@@ -697,6 +691,7 @@ msgstr ""
 #: model:ir.model.fields,field_description:lcc_cyclos_base.field_cyclos_group_rule__create_uid
 #: model:ir.model.fields,field_description:lcc_cyclos_base.field_cyclos_group_rule_preview__create_uid
 #: model:ir.model.fields,field_description:lcc_cyclos_base.field_res_alt_currency_cyclos_user_field__create_uid
+#: model:ir.model.fields,field_description:lcc_cyclos_base.field_cyclos_user_mapping__create_uid
 msgid "Created by"
 msgstr ""
 
@@ -705,6 +700,7 @@ msgstr ""
 #: model:ir.model.fields,field_description:lcc_cyclos_base.field_cyclos_group_rule__create_date
 #: model:ir.model.fields,field_description:lcc_cyclos_base.field_cyclos_group_rule_preview__create_date
 #: model:ir.model.fields,field_description:lcc_cyclos_base.field_res_alt_currency_cyclos_user_field__create_date
+#: model:ir.model.fields,field_description:lcc_cyclos_base.field_cyclos_user_mapping__create_date
 msgid "Created on"
 msgstr ""
 
@@ -722,6 +718,7 @@ msgstr ""
 #. odoo-python
 #: code:addons/lcc_cyclos_base/models/res_alt_currency.py:0
 #: model_terms:ir.ui.view,arch_db:lcc_cyclos_base.res_alt_currency_cyclos_view_form
+#: model:ir.model.fields,field_description:lcc_cyclos_base.field_cyclos_user_mapping__line_ids
 #, python-format
 msgid "Cyclos user fields"
 msgstr ""
@@ -731,36 +728,20 @@ msgstr ""
 #: model:ir.model.fields,field_description:lcc_cyclos_base.field_cyclos_group_rule__display_name
 #: model:ir.model.fields,field_description:lcc_cyclos_base.field_cyclos_group_rule_preview__display_name
 #: model:ir.model.fields,field_description:lcc_cyclos_base.field_res_alt_currency_cyclos_user_field__display_name
+#: model:ir.model.fields,field_description:lcc_cyclos_base.field_cyclos_user_mapping__display_name
 msgid "Display Name"
 msgstr ""
 
 #. module: lcc_cyclos_base
-#: model:ir.model.fields,field_description:lcc_cyclos_base.field_res_alt_currency__cyclos_user_field_ids
-msgid "Fields of Cyclos users"
+#: model:ir.model.fields,field_description:lcc_cyclos_base.field_res_alt_currency__cyclos_user_mapping_id
+msgid "Mapping used to create wallets"
 msgstr ""
 
 #. module: lcc_cyclos_base
-#: model:ir.model.fields,help:lcc_cyclos_base.field_res_alt_currency__cyclos_user_field_ids
+#: model:ir.model.fields,help:lcc_cyclos_base.field_res_alt_currency__cyclos_user_mapping_id
 msgid ""
-"Fields of the Cyclos users of this currency that Odoo computes from their "
-"wallet and sends to Cyclos."
-msgstr ""
-
-#. module: lcc_cyclos_base
-#: model_terms:ir.ui.view,arch_db:lcc_cyclos_base.res_alt_currency_cyclos_view_form
-msgid ""
-"Fields of the Cyclos users of this currency, computed by Odoo\n"
-"                    from their wallet: sent when the Cyclos user is created, then\n"
-"                    each time they change. <b>Cyclos field</b>: <code>name</code>,\n"
-"                    <code>username</code>, <code>email</code> or the internal name\n"
-"                    of a custom field. <b>Value</b>: the name of a field of the\n"
-"                    wallet (<code>cyclos_login</code>), or a Python expression where\n"
-"                    the fields of the wallet are names and <code>record</code> is the\n"
-"                    wallet (<code>partner_id.city</code>,\n"
-"                    <code>partner_id.create_date.date()</code>); a value starting\n"
-"                    with <code>=</code> is always an expression. Only fields can be\n"
-"                    read. An empty value empties the Cyclos field; a Cyclos field\n"
-"                    not listed here is left as it is."
+"The Cyclos user fields Odoo computes from a wallet for creation and "
+"synchronization."
 msgstr ""
 
 #. module: lcc_cyclos_base
@@ -768,6 +749,7 @@ msgstr ""
 #: model:ir.model.fields,field_description:lcc_cyclos_base.field_cyclos_group_rule__id
 #: model:ir.model.fields,field_description:lcc_cyclos_base.field_cyclos_group_rule_preview__id
 #: model:ir.model.fields,field_description:lcc_cyclos_base.field_res_alt_currency_cyclos_user_field__id
+#: model:ir.model.fields,field_description:lcc_cyclos_base.field_cyclos_user_mapping__id
 msgid "ID"
 msgstr ""
 
@@ -776,6 +758,7 @@ msgstr ""
 #: model:ir.model.fields,field_description:lcc_cyclos_base.field_cyclos_group_rule____last_update
 #: model:ir.model.fields,field_description:lcc_cyclos_base.field_cyclos_group_rule_preview____last_update
 #: model:ir.model.fields,field_description:lcc_cyclos_base.field_res_alt_currency_cyclos_user_field____last_update
+#: model:ir.model.fields,field_description:lcc_cyclos_base.field_cyclos_user_mapping____last_update
 msgid "Last Modified on"
 msgstr ""
 
@@ -784,6 +767,7 @@ msgstr ""
 #: model:ir.model.fields,field_description:lcc_cyclos_base.field_cyclos_group_rule__write_uid
 #: model:ir.model.fields,field_description:lcc_cyclos_base.field_cyclos_group_rule_preview__write_uid
 #: model:ir.model.fields,field_description:lcc_cyclos_base.field_res_alt_currency_cyclos_user_field__write_uid
+#: model:ir.model.fields,field_description:lcc_cyclos_base.field_cyclos_user_mapping__write_uid
 msgid "Last Updated by"
 msgstr ""
 
@@ -792,6 +776,7 @@ msgstr ""
 #: model:ir.model.fields,field_description:lcc_cyclos_base.field_cyclos_group_rule__write_date
 #: model:ir.model.fields,field_description:lcc_cyclos_base.field_cyclos_group_rule_preview__write_date
 #: model:ir.model.fields,field_description:lcc_cyclos_base.field_res_alt_currency_cyclos_user_field__write_date
+#: model:ir.model.fields,field_description:lcc_cyclos_base.field_cyclos_user_mapping__write_date
 msgid "Last Updated on"
 msgstr ""
 
@@ -829,6 +814,11 @@ msgstr ""
 #: code:addons/lcc_cyclos_base/models/res_alt_currency.py:0
 #, python-format
 msgid "The Cyclos user fields could not be sent: %s"
+msgstr ""
+
+#. module: lcc_cyclos_base
+#: model_terms:ir.ui.view,arch_db:lcc_cyclos_base.res_alt_currency_cyclos_view_form
+msgid "Mappings"
 msgstr ""
 
 #. module: lcc_cyclos_base
@@ -989,7 +979,7 @@ msgstr ""
 #: code:addons/lcc_cyclos_base/models/cyclos_user_field.py:0
 #, python-format
 msgid ""
-"The Cyclos field %(field)s of %(currency)s has several lines for all groups."
+"The Cyclos field %(field)s in mapping %(mapping)s has several lines for all groups."
 msgstr ""
 
 #. module: lcc_cyclos_base
@@ -997,7 +987,7 @@ msgstr ""
 #: code:addons/lcc_cyclos_base/models/cyclos_user_field.py:0
 #, python-format
 msgid ""
-"The Cyclos field %(field)s of %(currency)s has several lines for the group "
+"The Cyclos field %(field)s in mapping %(mapping)s has several lines for the group "
 "%(group)s."
 msgstr ""
 
@@ -1044,6 +1034,76 @@ msgstr ""
 #: code:addons/lcc_cyclos_base/models/res_alt_currency.py:0
 #, python-format
 msgid "The position of the address of %(holder)s is not a number: %(error)s"
+msgstr ""
+
+#. module: lcc_cyclos_base
+#: model_terms:ir.ui.view,arch_db:lcc_cyclos_base.res_alt_currency_cyclos_view_form
+msgid ""
+"Changing the selected mapping or its lines changes the fields of\n"
+"                    every Cyclos user of this currency whose computed values change:\n"
+"                    Odoo sends them within minutes."
+msgstr ""
+
+#. module: lcc_cyclos_base
+#: model:ir.model,name:lcc_cyclos_base.model_cyclos_user_mapping
+msgid "Cyclos user mapping"
+msgstr ""
+
+#. module: lcc_cyclos_base
+#: model:ir.model.fields,field_description:lcc_cyclos_base.field_res_alt_currency_cyclos_user_field__mapping_id
+#: model_terms:ir.ui.view,arch_db:lcc_cyclos_base.cyclos_user_mapping_view_form
+msgid "Cyclos mapping"
+msgstr ""
+
+#. module: lcc_cyclos_base
+#: model:ir.actions.act_window,name:lcc_cyclos_base.action_cyclos_user_mapping
+#: model:ir.ui.menu,name:lcc_cyclos_base.menu_cyclos_user_mapping
+#: model_terms:ir.ui.view,arch_db:lcc_cyclos_base.cyclos_user_mapping_view_tree
+msgid "Cyclos mappings"
+msgstr ""
+
+#. module: lcc_cyclos_base
+#. odoo-python
+#: code:addons/lcc_cyclos_base/models/cyclos_user_field.py:0
+#, python-format
+msgid "%s (copy)"
+msgstr ""
+
+#. module: lcc_cyclos_base
+#. odoo-python
+#: code:addons/lcc_cyclos_base/models/cyclos_user_field.py:0
+msgid "A Cyclos mapping must belong to a Cyclos currency."
+msgstr ""
+
+#. module: lcc_cyclos_base
+#. odoo-python
+#: code:addons/lcc_cyclos_base/models/cyclos_user_field.py:0
+#: code:addons/lcc_cyclos_base/models/res_alt_currency.py:0
+msgid "The elected Cyclos mapping must belong to the same currency."
+msgstr ""
+
+#. module: lcc_cyclos_base
+#. odoo-python
+#: code:addons/lcc_cyclos_base/models/res_partner.py:0
+#, python-format
+msgid ""
+"%s has no Cyclos mapping: set 'Mapping used to create wallets' on the "
+"currency before creating Cyclos wallets."
+msgstr ""
+
+#. module: lcc_cyclos_base
+#: model:ir.model.fields,help:lcc_cyclos_base.field_cyclos_user_mapping__currency_id
+msgid "Currency whose wallets and Cyclos groups this mapping is for."
+msgstr ""
+
+#. module: lcc_cyclos_base
+#: model:ir.model.fields,help:lcc_cyclos_base.field_cyclos_user_mapping__line_ids
+msgid "Ordered rules that say which Odoo value to use for each Cyclos field and group."
+msgstr ""
+
+#. module: lcc_cyclos_base
+#: model:ir.model.fields,help:lcc_cyclos_base.field_res_alt_currency_cyclos_user_field__sequence
+msgid "Order of this rule in the mapping. Drag the handle to move it."
 msgstr ""
 
 #. module: lcc_cyclos_base

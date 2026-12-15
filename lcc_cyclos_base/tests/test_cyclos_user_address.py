@@ -56,7 +56,7 @@ class TestCyclosUserAddress(CyclosUserFieldsCase):
                 "address.location.latitude": "partner_id.partner_latitude",
             }
         )
-        self.assertEqual(len(currency.cyclos_user_field_ids), 3)
+        self.assertEqual(len(currency.cyclos_user_mapping_id.line_ids), 3)
 
     ## Synchronization
 

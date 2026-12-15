@@ -1,5 +1,6 @@
 from unittest.mock import patch
 
+from odoo import Command
 from odoo.exceptions import UserError, ValidationError
 from odoo.tests.common import TransactionCase
 
@@ -29,12 +30,12 @@ class CyclosUserFieldsCase(TransactionCase):
                 "cyclos_server_login": "611424",
                 "cyclos_server_password": "secret",
                 "cyclos_web_url": "https://cyclos.example.test",
-                "cyclos_user_field_ids": [
-                    (0, 0, {"name": name, "value": value})
-                    for name, value in (mapping or {}).items()
-                ],
             }
         )
+        currency.cyclos_user_mapping_id.line_ids = [Command.clear()] + [
+            Command.create({"name": name, "value": value})
+            for name, value in (mapping or {}).items()
+        ]
         add_group_rule(currency)
         return currency
 
@@ -124,8 +125,8 @@ class TestCyclosUserFields(CyclosUserFieldsCase):
     def test_cyclos_field_mapped_once_for_all_groups(self):
         currency = self._currency({"city": "partner_id.city"})
         with self.assertRaisesRegex(ValidationError, "city"):
-            currency.write(
-                {"cyclos_user_field_ids": [(0, 0, {"name": "city", "value": "1"})]}
+            currency.cyclos_user_mapping_id.write(
+                {"line_ids": [(0, 0, {"name": "city", "value": "1"})]}
             )
 
     def test_cyclos_field_mapped_once_per_group(self):
@@ -146,9 +147,9 @@ class TestCyclosUserFields(CyclosUserFieldsCase):
     ## Lines per group
 
     def _add_line(self, currency, name, value, groups):
-        currency.write(
+        currency.cyclos_user_mapping_id.write(
             {
-                "cyclos_user_field_ids": [
+                "line_ids": [
                     (0, 0, {"name": name, "value": value, "group_ids": [(6, 0, groups.ids)]})
                 ]
             }

@@ -9,7 +9,7 @@ from requests.auth import HTTPBasicAuth
 from werkzeug.exceptions import NotFound
 
 from odoo import _, api, fields, models
-from odoo.exceptions import UserError
+from odoo.exceptions import UserError, ValidationError
 
 from .cyclos_user_field import (
     ADDRESS_CONFIGURABLE_FIELDS,
@@ -143,12 +143,13 @@ class AlternativeCurrency(models.Model):
         "base.group_system",
     )
 
-    cyclos_user_field_ids = fields.One2many(
-        "res.alt.currency.cyclos.user.field",
-        "currency_id",
-        string="Fields of Cyclos users",
-        help="Fields of the Cyclos users of this currency that Odoo computes "
-        "from their wallet and sends to Cyclos.",
+    cyclos_user_mapping_id = fields.Many2one(
+        "cyclos.user.mapping",
+        string="Mapping used to create wallets",
+        domain="[('currency_id', '=', id)]",
+        help="The Cyclos user fields Odoo computes from a wallet for creation "
+        "and synchronization.",
+        copy=False,
         ## Readable by the users who can read the fields: the currency
         ## stays readable by all.
         groups="base.group_user",
@@ -175,17 +176,27 @@ class AlternativeCurrency(models.Model):
 
     @api.model_create_multi
     def create(self, vals_list):
-        """Give new Cyclos currencies the default Cyclos user fields, unless
-        their lines are given."""
-        for vals in vals_list:
-            if vals.get("engine") == "cyclos" and "cyclos_user_field_ids" not in vals:
-                vals["cyclos_user_field_ids"] = self._default_cyclos_user_field_commands()
-        return super().create(vals_list)
+        """Elect a default mapping after the new currency has an ID."""
+        currencies = super().create(vals_list)
+        for currency in currencies:
+            if currency.engine == "cyclos" and not currency.cyclos_user_mapping_id:
+                currency._cyclos_create_default_mapping()
+        return currencies
 
-    @api.onchange("engine")
-    def _onchange_engine_cyclos_user_fields(self):
-        if self.engine == "cyclos" and not self.cyclos_user_field_ids:
-            self.cyclos_user_field_ids = self._default_cyclos_user_field_commands()
+    def _cyclos_create_default_mapping(self):
+        self.ensure_one()
+        self.cyclos_user_mapping_id = self.env["cyclos.user.mapping"].create({
+            "name": self.name or self.ident or str(self.id),
+            "currency_id": self.id,
+            "line_ids": self._default_cyclos_user_field_commands(),
+        })
+
+    @api.constrains("cyclos_user_mapping_id")
+    def _check_cyclos_user_mapping(self):
+        for currency in self:
+            mapping = currency.cyclos_user_mapping_id
+            if mapping and mapping.currency_id != currency:
+                raise ValidationError(_("The elected Cyclos mapping must belong to the same currency."))
 
     @api.model
     def _default_cyclos_user_field_commands(self, mapped=()):
@@ -382,14 +393,7 @@ class AlternativeCurrency(models.Model):
         the users of ``group``: for each Cyclos field, the line naming the
         group, or else the line for all groups."""
         self.ensure_one()
-        lines = {}
-        for line in self.cyclos_user_field_ids:
-            if line.group_ids and group not in line.group_ids:
-                continue
-            if line.name in lines and not line.group_ids:
-                continue
-            lines[line.name] = line
-        return self.env["res.alt.currency.cyclos.user.field"].concat(*lines.values())
+        return self.cyclos_user_mapping_id._cyclos_user_lines(group)
 
     def _cyclos_watched_paths(self):
         """Return the paths of ``cyclos_user_paths``."""
@@ -400,6 +404,8 @@ class AlternativeCurrency(models.Model):
         """Compute the wallets of these currencies with their new mapping,
         refusing it if it reads fields Odoo cannot watch; their watched
         fields are replaced by those read, at commit time."""
+        if not self:
+            return
         Wallet = self.env["res.partner.backend"]
         data = Wallet._cyclos_user_fields_precommit_data()
         data["reset"].update(self.ids)
@@ -613,6 +619,19 @@ class AlternativeCurrency(models.Model):
                 "holder": holder,
             }
         )
+
+    def write(self, vals):
+        """Give currencies switching to Cyclos a creation mapping."""
+        ## An onchange cannot create a mapping for an unsaved currency. Create
+        ## it on save, including when a saved currency changes to Cyclos.
+        converted = (self.filtered(lambda currency: currency.engine != "cyclos")
+                     if vals.get("engine") == "cyclos" else self.browse())
+        result = super().write(vals)
+        if "cyclos_user_mapping_id" in vals:
+            self._cyclos_mapping_changed()
+        for currency in converted.filtered(lambda currency: not currency.cyclos_user_mapping_id):
+            currency._cyclos_create_default_mapping()
+        return result
 
     def cyclos_sync_all_user_fields(self):
         """Send the computed fields of every Cyclos user of the currency.

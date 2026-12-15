@@ -234,17 +234,81 @@ def watched_path(registry, model_name, path, check_leaf=True):
     return ".".join(names)
 
 
+class CyclosUserMapping(models.Model):
+    """A named table of Cyclos user fields for one currency."""
+
+    _name = "cyclos.user.mapping"
+    _description = "Cyclos user mapping"
+    _order = "name, id"
+
+    name = fields.Char(required=True)
+    currency_id = fields.Many2one(
+        "res.alt.currency", string="Currency", required=True, ondelete="cascade",
+        domain=[("engine", "=", "cyclos")],
+        help="Currency whose wallets and Cyclos groups this mapping is for.",
+    )
+    line_ids = fields.One2many(
+        "res.alt.currency.cyclos.user.field", "mapping_id", string="Cyclos user fields",
+        copy=True, help="Ordered rules that say which Odoo value to use for each Cyclos field and group.",
+    )
+
+    @api.constrains("currency_id")
+    def _check_currency(self):
+        for mapping in self:
+            if mapping.currency_id.engine != "cyclos":
+                raise ValidationError(_("A Cyclos mapping must belong to a Cyclos currency."))
+        if any(
+            currency.cyclos_user_mapping_id.currency_id != currency
+            for currency in self._electing_currencies()
+        ):
+            raise ValidationError(_("The elected Cyclos mapping must belong to the same currency."))
+        self.line_ids._check_one_line_per_group()
+
+    def copy(self, default=None):
+        self.ensure_one()
+        default = dict(default or {})
+        default.setdefault("name", _("%s (copy)") % self.name)
+        return super().copy(default)
+
+    def _electing_currencies(self):
+        """Currencies that actually use one of these mappings, including archived ones."""
+        if not self:
+            return self.env["res.alt.currency"]
+        return self.env["res.alt.currency"].with_context(active_test=False).search(
+            [("cyclos_user_mapping_id", "in", self.ids)]
+        )
+
+    def _cyclos_user_lines(self, group):
+        lines = {}
+        for line in self.line_ids.sorted(lambda line: (line.sequence, line.id)):
+            if line.group_ids and group not in line.group_ids:
+                continue
+            if line.name in lines and not line.group_ids:
+                continue
+            lines[line.name] = line
+        return self.env["res.alt.currency.cyclos.user.field"].concat(*lines.values())
+
+    def unlink(self):
+        ## Clear the election through the ORM so wallet dependencies are notified.
+        self.check_access_rights("unlink")
+        self.check_access_rule("unlink")
+        self._electing_currencies().write({"cyclos_user_mapping_id": False})
+        return super().unlink()
+
+
 class CyclosUserField(models.Model):
     """A field of the Cyclos users of a currency, and how Odoo computes it."""
 
     _name = "res.alt.currency.cyclos.user.field"
     _description = "Cyclos user field computed by Odoo"
-    _order = "currency_id, sequence, id"
+    _order = "mapping_id, sequence, id"
 
-    currency_id = fields.Many2one(
-        "res.alt.currency", string="Currency", required=True, ondelete="cascade"
+    mapping_id = fields.Many2one(
+        "cyclos.user.mapping", string="Cyclos mapping", required=True,
+        ondelete="cascade", index=True,
     )
-    sequence = fields.Integer(default=10)
+    currency_id = fields.Many2one(related="mapping_id.currency_id", store=True, string="Currency")
+    sequence = fields.Integer(default=10, help="Order of this rule in the mapping. Drag the handle to move it.")
     name = fields.Char(
         string="Cyclos field",
         required=True,
@@ -300,27 +364,27 @@ class CyclosUserField(models.Model):
                     }
                 )
 
-    @api.constrains("currency_id", "name", "group_ids")
+    @api.constrains("mapping_id", "name", "group_ids")
     def _check_one_line_per_group(self):
         """Refuse two lines giving the same Cyclos field to a group."""
         for line in self:
-            if line.group_ids.alt_currency_id - line.currency_id:
+            if line.group_ids.alt_currency_id - line.mapping_id.currency_id:
                 raise ValidationError(
                     _("The Cyclos field %s names a group of another currency.")
                     % line.name
                 )
-        for currency in self.currency_id:
+        for mapping in self.mapping_id:
             lines_by_name = defaultdict(list)
-            for line in currency.cyclos_user_field_ids:
+            for line in mapping.line_ids:
                 lines_by_name[line.name].append(line)
             for name, lines in lines_by_name.items():
                 if sum(1 for line in lines if not line.group_ids) > 1:
                     raise ValidationError(
                         _(
-                            "The Cyclos field %(field)s of %(currency)s has "
+                            "The Cyclos field %(field)s in mapping %(mapping)s has "
                             "several lines for all groups."
                         )
-                        % {"field": name, "currency": currency.display_name}
+                        % {"field": name, "mapping": mapping.display_name}
                     )
                 seen = self.env["cyclos.group"]
                 for line in lines:
@@ -328,12 +392,12 @@ class CyclosUserField(models.Model):
                     if twice:
                         raise ValidationError(
                             _(
-                                "The Cyclos field %(field)s of %(currency)s has "
+                                "The Cyclos field %(field)s in mapping %(mapping)s has "
                                 "several lines for the group %(group)s."
                             )
                             % {
                                 "field": name,
-                                "currency": currency.display_name,
+                                "mapping": mapping.display_name,
                                 "group": twice[0].display_name,
                             }
                         )
@@ -342,17 +406,17 @@ class CyclosUserField(models.Model):
     @api.model_create_multi
     def create(self, vals_list):
         lines = super().create(vals_list)
-        lines.currency_id._cyclos_mapping_changed()
+        lines.mapping_id._electing_currencies()._cyclos_mapping_changed()
         return lines
 
     def write(self, vals):
-        currencies = self.currency_id
+        mappings = self.mapping_id
         res = super().write(vals)
-        (currencies | self.currency_id)._cyclos_mapping_changed()
+        (mappings | self.mapping_id)._electing_currencies()._cyclos_mapping_changed()
         return res
 
     def unlink(self):
-        currencies = self.currency_id
+        currencies = self.mapping_id._electing_currencies()
         res = super().unlink()
         currencies._cyclos_mapping_changed()
         return res

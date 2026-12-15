@@ -1,0 +1,60 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="cyclos_user_mapping_view_tree" model="ir.ui.view">
+        <field name="name">cyclos.user.mapping.tree</field>
+        <field name="model">cyclos.user.mapping</field>
+        <field name="arch" type="xml">
+            <tree string="Cyclos mappings">
+                <field name="name" />
+                <field name="currency_id" />
+            </tree>
+        </field>
+    </record>
+
+    <record id="cyclos_user_mapping_view_form" model="ir.ui.view">
+        <field name="name">cyclos.user.mapping.form</field>
+        <field name="model">cyclos.user.mapping</field>
+        <field name="arch" type="xml">
+            <form string="Cyclos mapping">
+                <sheet>
+                    <group>
+                        <field name="name" />
+                        <field name="currency_id" options="{'no_create': True}" />
+                    </group>
+                    <field name="line_ids" nolabel="1">
+                        <tree editable="bottom" default_order="sequence, id">
+                            <field name="sequence" widget="handle" />
+                            <field name="name" />
+                            <field name="value" />
+                            <field name="group_ids" widget="many2many_tags"
+                                domain="[('alt_currency_id', '=', parent.currency_id)]"
+                                options="{'no_create': True}" />
+                        </tree>
+                    </field>
+                </sheet>
+            </form>
+        </field>
+    </record>
+
+    <record id="cyclos_user_mapping_view_search" model="ir.ui.view">
+        <field name="name">cyclos.user.mapping.search</field>
+        <field name="model">cyclos.user.mapping</field>
+        <field name="arch" type="xml">
+            <search>
+                <field name="name" />
+                <field name="currency_id" />
+            </search>
+        </field>
+    </record>
+
+    <record id="action_cyclos_user_mapping" model="ir.actions.act_window">
+        <field name="name">Cyclos mappings</field>
+        <field name="res_model">cyclos.user.mapping</field>
+        <field name="search_view_id" ref="cyclos_user_mapping_view_search" />
+        <field name="view_mode">tree,form</field>
+    </record>
+
+    <menuitem id="menu_cyclos_user_mapping" name="Cyclos mappings"
+        parent="lcc_lokavaluto_app_connection.menu_config_digital_currency"
+        action="action_cyclos_user_mapping" sequence="19" groups="base.group_user" />
+</odoo>
