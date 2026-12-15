@@ -9,6 +9,8 @@ from .common import FakeCyclosUsers, PROFESSIONAL, REQUEST_PATH
 from .test_cyclos_user_fields import CyclosUserFieldsCase
 from .test_cyclos_user_fields_sync import CYCLOS_USER
 
+PLAN_LOGGER = "odoo.addons.lcc_cyclos_base.models.cyclos_sync_plan"
+
 
 @tagged("post_install", "-at_install")
 class TestCyclosSyncPlan(CyclosUserFieldsCase):
@@ -764,3 +766,54 @@ class TestCyclosSyncPlan(CyclosUserFieldsCase):
             cron()
             self.assertEqual(plan.plan_id.entry_ids.mapped("state"), ["applied", "applied"])
             self.assertEqual(len(self._writes(cyclos)), 2)
+
+    def test_wallet_plan_logs_how_long_its_build_took(self):
+        wallet = self._wallet(self._currency({"name": "partner_id.name"}), cyclos_id="77")
+        with patch(REQUEST_PATH, side_effect=self._remote()):
+            with self.assertLogs(PLAN_LOGGER, "DEBUG") as logs:
+                plan = self._plan(wallet, "cyclos_sync_user_fields").plan_id
+        output = "\n".join(logs.output)
+        self.assertRegex(
+            output,
+            rf"DEBUG:.*plan #{plan.id} \(export\): wallet {wallet.id} built in "
+            r"\d+\.\d{3} s, state ready",
+        )
+        self.assertRegex(
+            output,
+            rf"INFO:.*plan #{plan.id} \(export\): all 1 entries built, "
+            r"\d+\.\d s after its first Cyclos read \(ready: 1\)",
+        )
+
+    def test_queue_logs_each_run_and_the_plan_once_it_is_fully_built(self):
+        currency = self._currency({"name": "partner_id.name"})
+        wallets = self._wallet(currency, cyclos_id="77") | self._wallet(
+            currency, cyclos_id="88"
+        )
+        cyclos = FakeCyclosUsers(edit_data=dict.fromkeys(("77", "88"), CYCLOS_USER))
+        cron = wallets._cron_cyclos_sync_user_fields
+        batch = "odoo.addons.lcc_cyclos_base.models.wallet.CYCLOS_USER_SYNC_BATCH"
+        with patch(REQUEST_PATH, side_effect=cyclos), patch(batch, 1):
+            plan = self._bulk_preview(currency).plan_id
+            with self.assertLogs(PLAN_LOGGER, "DEBUG") as first:
+                cron()
+            with self.assertLogs(PLAN_LOGGER, "DEBUG") as second:
+                cron()
+        run = r"INFO:.*Cyclos plans: built 1 entries in \d+\.\d s \(\d+\.\d\d s per entry\)"
+        complete = rf"INFO:.*plan #{plan.id} \(export\): all 2 entries built, \d+\.\d s"
+        self.assertRegex("\n".join(first.output), run)
+        self.assertNotRegex("\n".join(first.output), complete)
+        self.assertRegex("\n".join(second.output), run)
+        self.assertRegex("\n".join(second.output), complete)
+
+    def test_automatic_queue_logs_entry_and_pass_but_not_plan_completion(self):
+        currency = self._currency({"name": "partner_id.name"})
+        plan = self._definition(currency, automatic=True)
+        wallet = self._wallet(currency, cyclos_id="77")
+        with patch(REQUEST_PATH, side_effect=self._remote()):
+            with self.assertLogs(PLAN_LOGGER, "DEBUG") as logs:
+                wallet._cron_cyclos_sync_user_fields()
+        output = "\n".join(logs.output)
+        self.assertEqual(plan.entry_ids.state, "applied")
+        self.assertRegex(output, rf"DEBUG:.*plan #{plan.id} \(export\): wallet {wallet.id} built in ")
+        self.assertRegex(output, r"INFO:.*Cyclos plans: built 1 entries in \d+\.\d s")
+        self.assertNotRegex(output, rf"INFO:.*plan #{plan.id} \(export\): all \d+ entries built")

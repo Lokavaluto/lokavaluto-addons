@@ -1073,6 +1073,11 @@ msgid "Companies selected for import apply"
 msgstr "Sociétés sélectionnées pour l’application de l’import"
 
 #. module: lcc_cyclos_base
+#: model:ir.model.fields,field_description:lcc_cyclos_base.field_cyclos_user_sync_entry__read_started_at
+msgid "Cyclos read time for this plan entry"
+msgstr "Heure de lecture de Cyclos pour cette entrée"
+
+#. module: lcc_cyclos_base
 #: code:addons/lcc_cyclos_base/models/cyclos_sync_plan.py:0
 msgid "The selected companies are no longer available for this import."
 msgstr "Les sociétés sélectionnées ne sont plus disponibles pour cet import."

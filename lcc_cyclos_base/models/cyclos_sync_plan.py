@@ -1,5 +1,7 @@
 import json
+import logging
 import threading
+import time
 from collections import Counter
 from contextlib import contextmanager
 from hashlib import sha256
@@ -21,6 +23,7 @@ from .cyclos_user_field import dump_cyclos_values, watched_path
 ## Only server-side workflow methods may supply this capability. RPC callers
 ## cannot set state, inject requests, or rewrite an applied entry's undo data.
 _WORKFLOW = object()
+_logger = logging.getLogger(__name__)
 ATTENTION_STATES = ("refused", "failed", "partial", "uncertain", "missing")
 UNREACHABLE = (requests.exceptions.Timeout, requests.exceptions.ConnectionError)
 QUEUE_LOCK = 780261510241
@@ -492,6 +495,7 @@ class CyclosUserSync(models.Model):
                 previews |= plan._make_preview(fresh, automatic=True)
                 taken.update(fresh.ids)
         unreachable = set()
+        build_seconds = []
         testing = getattr(threading.current_thread(), "testing", False)
         for preview in previews:
             plan = preview.plan_id
@@ -505,7 +509,9 @@ class CyclosUserSync(models.Model):
                     break
                 offline = False
                 if reading:
+                    began = time.monotonic()
                     offline = entry._queue_as_actor("_build")
+                    build_seconds.append(time.monotonic() - began)
                 if automatic or not reading:
                     if automatic and entry.state == "failed":
                         wallet = entry.wallet_id
@@ -524,6 +530,12 @@ class CyclosUserSync(models.Model):
                 preview._workflow().unlink()
             elif not preview._remaining():
                 preview._workflow().state = "ready" if reading else "done"
+        if build_seconds:
+            _logger.info(
+                "Cyclos plans: built %s entries in %.1f s (%.2f s per entry)",
+                len(build_seconds), sum(build_seconds),
+                sum(build_seconds) / len(build_seconds),
+            )
         drain = any(plan.drain and plan.id in progress and plan.currency_id.id not in unreachable
                     and Wallet.search_count(expression.AND([plan._scope(), [
                              ("cyclos_user_sync_needed", "=", True),
@@ -532,6 +544,11 @@ class CyclosUserSync(models.Model):
         if drain or Preview.search_count(manual + ["|", ("plan_id.currency_id", "not in", list(unreachable)),
                                                    "&", ("direction", "=", "import"), ("state", "=", "applying")]):
             self.env.ref(CYCLOS_USER_SYNC_CRON)._trigger()
+
+    def _queue_event_time(self):
+        """Use database wall time, not the transaction start or worker clock."""
+        self.env.cr.execute("SELECT EXTRACT(epoch FROM clock_timestamp())::double precision")
+        return self.env.cr.fetchone()[0]
 
 
 class CyclosUserSyncPreview(models.TransientModel):
@@ -662,6 +679,7 @@ class CyclosSyncSnapshot(models.AbstractModel):
     login_fingerprint = fields.Char("Cyclos login fingerprint at build time")
     principal_type = fields.Char("Cyclos login type at build time")
     requests = fields.Json("Stored requests")
+    read_started_at = fields.Float("Cyclos read time for this plan entry")
     odoo_writes = fields.Json("Stored Odoo field changes")
     import_notes = fields.Text("Mappings skipped for this wallet", help="Mapping lines not imported for this wallet and why.")
     error = fields.Text("Error", help="Reason this attempt could not finish or needs attention.")
@@ -730,7 +748,7 @@ class CyclosUserSyncEntry(models.Model):
         wallet_id=False, holder_id=False, group_id=False,
         values_snapshot=False, remote_id=False, server_url=False, login_fingerprint=False,
         principal_type=False, accepted_count=0, requests=False,
-        sending_token=False,
+        sending_token=False, read_started_at=0,
         odoo_writes=False, import_notes=False, written_count=0,
         error=False, line_ids=[],
     )
@@ -795,7 +813,7 @@ class CyclosUserSyncPreviewWallet(models.TransientModel):
                               local_group_id=False, remote_group=False, group_name=False,
                               error=False, address_enabled_fields=False, values_snapshot=False,
                               remote_id=False, login_fingerprint=False, principal_type=False, server_url=False,
-                              import_notes=False)
+                              read_started_at=0, import_notes=False)
 
     def _queue_as_actor(self, operation, **kwargs):
         """Run imports under the requester's rights; record any access refusal."""
@@ -866,6 +884,39 @@ class CyclosUserSyncPreviewWallet(models.TransientModel):
         self._workflow().write({"state": "changed", "error": _("The Cyclos wallet has changed.")})
 
     def _build(self):
+        """Build a pending entry and log how long reading and comparing took."""
+        pending = self.state == "pending"
+        began = time.monotonic()
+        offline = self._build_pending()
+        if pending:
+            self._log_build(time.monotonic() - began)
+        return offline
+
+    def _log_build(self, seconds):
+        """Log this entry's build time and the manual plan's once nothing is pending."""
+        plan = self.plan_id
+        _logger.debug(
+            "Cyclos plan #%s (%s): wallet %s built in %.3f s, state %s, %s change(s)",
+            plan.id, plan.direction, self.wallet_id.id, seconds, self.state,
+            self.change_count,
+        )
+        if self.automatic:
+            return  ## The queue logs the current pass, not the plan's entire history.
+        ## Count as superuser: the requester of an import may not see every entry.
+        entries = self.preview_id.sudo().entry_ids
+        states = Counter(entries.mapped("state"))
+        if states["pending"]:
+            return
+        first_read = min(filter(None, entries.mapped("read_started_at")), default=0)
+        _logger.info(
+            "Cyclos plan #%s (%s): all %s entries built, %.1f s after its first "
+            "Cyclos read (%s)",
+            plan.id, plan.direction, len(entries),
+            plan._queue_event_time() - first_read if first_read else 0,
+            ", ".join(f"{state}: {count}" for state, count in sorted(states.items())),
+        )
+
+    def _build_pending(self):
         """Read fresh Cyclos data for a pending entry without sending changes."""
         self._lock()
         if self.state != "pending":
@@ -880,6 +931,7 @@ class CyclosUserSyncPreviewWallet(models.TransientModel):
         wallet._check_cyclos_wallet_write_access()
         line_commands = [fields.Command.clear()]
         vals: dict[str, object] = {"line_ids": line_commands, "requests": [], "error": False}
+        vals["read_started_at"] = self.plan_id._queue_event_time()
         vals["local_group_id"] = wallet.cyclos_group_id.id
         try:
             remote = wallet._cyclos_read_group(timeout=CYCLOS_USER_SYNC_TIMEOUT)
@@ -951,7 +1003,7 @@ class CyclosUserSyncPreviewWallet(models.TransientModel):
             return log
         snapshot = {key: self[key] for key in (
             "remote_id", "server_url", "login_fingerprint", "principal_type", "values_snapshot",
-            "automatic", "import_notes",
+            "read_started_at", "automatic", "import_notes",
         )}
         lines = [fields.Command.create({
             "name": line.name, "action": line.action,
