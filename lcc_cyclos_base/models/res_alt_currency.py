@@ -652,21 +652,26 @@ class AlternativeCurrency(models.Model):
         return result
 
     def build_cyclos_error_message(self, e):
+        """Return the lines describing the validation errors of the Cyclos
+        answer of ``e``: those of the fields of the user, of its custom
+        fields, and the general ones; an empty string if Cyclos gives none."""
         json_error = e.response.json()
-        msg = ""
-        if json_error.get("code") == "validation":
-            if json_error.get("propertyErrors"):
-                error = json_error.get("propertyErrors")
-            elif json_error.get("generalErrors"):
-                error = json_error.get("generalErrors")
-
-            if isinstance(error, list):
-                msg = ["  - %s" % v for v in error]
-            elif isinstance(error, dict):
-                msg = ["  - %s: %s" % (k, ", ".join(v)) for k, v in error.items()]
-            else:
-                msg = repr(error)
-        return msg
+        if json_error.get("code") != "validation":
+            return ""
+        lines = []
+        for key in ("propertyErrors", "customFieldErrors", "generalErrors"):
+            errors = json_error.get(key)
+            if isinstance(errors, dict):
+                lines += [
+                    "  - %s: %s" % (name, messages if isinstance(messages, str)
+                                    else ", ".join(map(str, messages)))
+                    for name, messages in errors.items()
+                ]
+            elif isinstance(errors, list):
+                lines += ["  - %s" % message for message in errors]
+            elif errors:
+                lines.append("  - %r" % (errors,))
+        return lines or ""
 
     def _retrieve_last_debit_transactions(self, start=None, end=None):
         """Retrieve the last debit transactions from the Cyclos backend.

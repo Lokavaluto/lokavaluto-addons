@@ -4,7 +4,7 @@ import requests
 from odoo.tests import tagged
 from odoo.tests.common import new_test_user
 
-from .common import FakeCyclosUsers, REQUEST_PATH
+from .common import FakeCyclosUsers, REQUEST_PATH, cyclos_answer
 from .test_cyclos_user_fields import CyclosUserFieldsCase
 
 
@@ -178,3 +178,26 @@ class TestCyclosSyncErrors(CyclosUserFieldsCase):
                                 (RuntimeError("unexpected"), "failed")):
             with self.subTest(error=type(error).__name__):
                 self.assertEqual(self.env["cyclos.user.sync.preview.wallet"]._error_state(error), expected)
+
+    def test_custom_field_validation_error_is_a_readable_refusal(self):
+        plan, wallet, fake = self._running()
+        refusal = {"code": "validation", "customFields": ["website"],
+                   "customFieldErrors": {"website": ["Site internet doit être une adresse URL valide"]}}
+
+        def refuse_website(method, url, **kwargs):
+            if method == "put":
+                fake.calls.append((method, url, kwargs))
+                return cyclos_answer(url, 422, refusal)
+            return fake(method, url, **kwargs)
+
+        with patch(REQUEST_PATH, side_effect=refuse_website):
+            wallet._cron_cyclos_sync_user_fields()
+        entry = plan.entry_ids
+        self.assertEqual(entry.state, "refused", entry.error)
+        self.assertEqual(
+            entry.error,
+            "Cyclos serveur complained about:\n  - website: Site internet doit être une adresse URL valide",
+        )
+        self.assertEqual(wallet.cyclos_user_sync_error, entry.error)
+        self.assertEqual(wallet.cyclos_user_values_refused, wallet.cyclos_user_values)
+        self.assertFalse(wallet.cyclos_user_sync_needed)
