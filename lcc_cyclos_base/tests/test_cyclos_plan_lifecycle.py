@@ -1,6 +1,8 @@
+import json
 from unittest.mock import patch
 
 import requests
+from lxml import etree
 from odoo.exceptions import AccessError, UserError
 from odoo.sql_db import db_connect
 from odoo.tests.common import new_test_user
@@ -238,6 +240,16 @@ class TestCyclosPlanLifecycle(CyclosUserFieldsCase):
         for method in ("unlink", "copy", "action_preview"):
             with self.assertRaises(AccessError):
                 getattr(plan.with_user(user), method)()
+
+    def test_preview_form_refreshes_itself_while_in_progress(self):
+        view = self.env.ref("lcc_cyclos_base.cyclos_user_sync_preview_view_form")
+        for user in (new_test_user(self.env, login="refresh-manager", groups=(
+                "base.group_user,lcc_lokavaluto_app_connection.group_wallet_accounts_manager")),
+                self.env.ref("base.user_admin")):
+            arch = etree.fromstring(self.env[view.model].with_user(user).get_view(view.id, "form")["arch"])
+            field, = arch.xpath("//field[@widget='cyclos_sync_autorefresh']")
+            self.assertEqual(field.get("name"), "in_progress")
+            self.assertFalse(json.loads(field.get("modifiers", "{}")).get("invisible"))
 
     def test_wallet_buttons_only_open_prefilled_plan_form(self):
         wallet = self._wallet(self._currency())

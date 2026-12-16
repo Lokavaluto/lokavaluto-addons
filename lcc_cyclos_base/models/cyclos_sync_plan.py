@@ -645,7 +645,7 @@ class CyclosUserSyncPreview(models.TransientModel):
                                 help="Wallets selected for this preview.")
     line_ids = fields.One2many("cyclos.user.sync.preview.line", "preview_id", string="Field changes",
                                help="Fields compared in this preview.")
-    in_progress = fields.Boolean("In progress", compute="_compute_summary")
+    in_progress = fields.Boolean("In progress", compute="_compute_summary", help="Refresh while reading or applying.")
     can_apply = fields.Boolean("Can apply", compute="_compute_summary")
     pending_count = fields.Integer("To read", compute="_compute_summary", help="Wallets waiting for a Cyclos read.")
     ready_count = fields.Integer("To apply", compute="_compute_summary", help="Wallets with changes to apply.")

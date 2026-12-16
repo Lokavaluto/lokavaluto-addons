@@ -265,7 +265,8 @@ only for plans without journal entries.
    and the plan cannot be edited. Odoo’s daily cleanup removes previews after 24 hours.
 
 For one wallet, Preview and Apply run immediately. For several wallets the
-scheduled action processes each stage in batches. Automatic exports use the same comparison and
+scheduled action processes each stage in batches and the preview refreshes
+while reading or applying. Automatic exports use the same comparison and
 write checks without opening a screen; their temporary rows are discarded.
 
 For exports, each preview stores the wallet's computed

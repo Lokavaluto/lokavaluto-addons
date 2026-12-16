@@ -25,3 +25,4 @@ from . import test_cyclos_sync_errors
 from . import test_cyclos_sync_retention
 from . import test_cyclos_import
 from . import test_cyclos_sync_views
+from . import test_cyclos_sync_autorefresh_js

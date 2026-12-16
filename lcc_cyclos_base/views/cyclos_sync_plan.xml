@@ -222,6 +222,7 @@
                 </header>
                 <sheet>
                     <div class="oe_title"><h1><field name="plan_id" /></h1></div>
+                    <field name="in_progress" widget="cyclos_sync_autorefresh" nolabel="1" />
                     <field name="direction" invisible="1" />
                     <p class="alert alert-info" role="status" attrs="{'invisible': [('direction', '!=', 'export')]}">
                         Applying this plan writes to Cyclos. It does not import profile values into Odoo.

@@ -38,6 +38,13 @@
         "web.assets_frontend": [
             "lcc_cyclos_base/static/src/scss/signup.scss",
         ],
+        "web.assets_backend": [
+            "lcc_cyclos_base/static/src/js/cyclos_sync_autorefresh.js",
+            "lcc_cyclos_base/static/src/xml/cyclos_sync_autorefresh.xml",
+        ],
+        "web.qunit_suite_tests": [
+            "lcc_cyclos_base/static/tests/cyclos_sync_autorefresh_tests.js",
+        ],
     },
     # only loaded in demonstration mode
     "demo": [],

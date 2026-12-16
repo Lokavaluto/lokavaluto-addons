@@ -2571,6 +2571,11 @@ msgid "Fields compared in this preview."
 msgstr "Champs comparés dans cet aperçu."
 
 #. module: lcc_cyclos_base
+#: model:ir.model.fields,help:lcc_cyclos_base.field_cyclos_user_sync_preview__in_progress
+msgid "Refresh while reading or applying."
+msgstr "Actualiser pendant la lecture ou l’application."
+
+#. module: lcc_cyclos_base
 #: model:ir.model.fields,help:lcc_cyclos_base.field_cyclos_user_sync_preview__pending_count
 msgid "Wallets waiting for a Cyclos read."
 msgstr "Portefeuilles en attente de lecture dans Cyclos."
@@ -2660,6 +2665,13 @@ msgstr "Aperçu du champ Cyclos"
 #: model:ir.model.fields,field_description:lcc_cyclos_base.field_cyclos_user_sync_preview__in_progress
 msgid "In progress"
 msgstr "En cours"
+
+#. module: lcc_cyclos_base
+#. odoo-javascript
+#: code:addons/lcc_cyclos_base/static/src/xml/cyclos_sync_autorefresh.xml:0
+#, python-format
+msgid "Attempts are being built or sent: this page updates itself."
+msgstr "Des tentatives sont en cours de construction ou d’envoi : cette page se met à jour toute seule."
 
 #. module: lcc_cyclos_base
 #: model:ir.model.fields,help:lcc_cyclos_base.field_cyclos_user_sync__name
