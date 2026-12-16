@@ -124,11 +124,13 @@ class TestCyclosPlanCreation(CyclosUserFieldsCase):
             model = self.Plan.with_user(user)
             values = {"currency_id": currency.id, "name": "Manual"}
             for key, value in (("entry_ids", [(0, 0, {"state": "failed"})]), ("line_ids", []),
-                               ("create_uid", user.id), ("copy_mapping", True)):
+                               ("activity_ids", []), ("message_ids", []), ("message_follower_ids", []),
+                               ("last_attention_signature", "fake"), ("create_uid", user.id), ("copy_mapping", True)):
                 with self.subTest(user=user.login, key=key), self.assertRaises(AccessError), self.cr.savepoint():
                     model.create(dict(values, **{key: value}))
-            plan = model.with_context(default_entry_ids=[(0, 0, {"state": "failed"})]).create(values)
-            self.assertFalse(plan.entry_ids)
+            plan = model.with_context(default_entry_ids=[(0, 0, {"state": "failed"})],
+                                      default_last_attention_signature="fake").create(values)
+            self.assertFalse(plan.entry_ids or plan.last_attention_signature)
             self.assertEqual(plan.mapping_id, currency.cyclos_user_mapping_id)
             for override in ({"currency_id": currency.id}, {"direction": "import"}, {"entry_ids": []}):
                 with self.assertRaises(AccessError), self.cr.savepoint():

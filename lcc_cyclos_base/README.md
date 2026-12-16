@@ -161,11 +161,18 @@ Cyclos value.
 
 #### Reviewing synchronization errors
 
-The counters of a plan use each wallet’s latest attempt: a later successful
-attempt replaces a refusal in the count, not in
+New plans subscribe their creator to the plan's chatter. Add other followers
+there. Applying a preview or running an automatic export posts one discussion with counts and entry links
+when the outstanding errors change; repeating the same wallet, state and error
+does not send another notification. Use **Review entries needing attention** to
+see each wallet’s latest attempt if it needs attention. The counters use the
+same rule: a later successful attempt replaces a refusal in the count, not in
 the journal. Open an attempt to review the old values, field comparisons and
 requests. To try again, choose **Preview**, review the fresh comparison, then
 choose **Apply**. Odoo never resends requests from the journal.
+On a running plan, **Blocked wallets** lists missing users and wallets with
+unchanged refused values. An uncertain outcome does not block
+the wallet. Use **Suspend automatic export** to stop the plan.
 
 | Failure | Entry state | Automatic retry and recovery |
 | --- | --- | --- |
@@ -173,7 +180,7 @@ choose **Apply**. Odoo never resends requests from the journal.
 | Apply fails before any write is accepted | **Failed** | Check the attempt and Odoo log. Automatic sending can retry later. Database errors abort the pass. |
 | Cyclos reports that the user is missing (404) | **Missing in Cyclos** | Automatic sending skips the same user on the same connection. Check the linked Cyclos user, then verify with a fresh manual export. |
 | An error or refusal stops an export after some writes were accepted | **Partially applied** | Automatic sending builds a fresh comparison on a later pass, rather than replaying accepted writes. Check the stored changes. |
-| A write gets no response, or sending is interrupted | **Outcome uncertain** | Odoo keeps the attempt without recording the values as sent. The next automatic pass reads Cyclos again after fresh work and sends only remaining changes. |
+| A write gets no response, or sending is interrupted | **Outcome uncertain** | Odoo keeps the attempt without recording the values as sent or creating a To Do. The next automatic pass reads Cyclos again after fresh work and sends only remaining changes. |
 
 **Changed since the preview** is a preview status, not a journal outcome.
 Odoo skips the wallet without writing or logging it. A failed preview read

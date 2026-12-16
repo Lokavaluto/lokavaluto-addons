@@ -2064,6 +2064,33 @@ msgid "Number of attempts for which Cyclos reported that the user no longer exis
 msgstr "Nombre de tentatives pour lesquelles Cyclos indique que l’utilisateur n’existe plus."
 
 #. module: lcc_cyclos_base
+#: model_terms:ir.ui.view,arch_db:lcc_cyclos_base.cyclos_user_sync_view_form
+msgid "Review entries needing attention"
+msgstr "Vérifier les entrées à examiner"
+
+#. module: lcc_cyclos_base
+#: model_terms:ir.ui.view,arch_db:lcc_cyclos_base.cyclos_user_sync_view_form
+msgid "Blocked wallets"
+msgstr "Portefeuilles bloqués"
+
+#. module: lcc_cyclos_base
+#: model_terms:ir.ui.view,arch_db:lcc_cyclos_base.cyclos_user_sync_view_form
+msgid "Suspend automatic export"
+msgstr "Suspendre l’export automatique"
+
+#. module: lcc_cyclos_base
+#. odoo-python
+#: code:addons/lcc_cyclos_base/models/cyclos_sync_plan.py:0
+msgid "This synchronization plan has entries that need attention."
+msgstr "Ce plan de synchronisation comporte des entrées à examiner."
+
+#. module: lcc_cyclos_base
+#. odoo-python
+#: code:addons/lcc_cyclos_base/models/cyclos_sync_plan.py:0
+msgid "Entries to review:"
+msgstr "Entrées à vérifier :"
+
+#. module: lcc_cyclos_base
 #: model:ir.model.fields,help:lcc_cyclos_base.field_cyclos_user_sync_entry__accepted_count
 msgid "Number of write requests Cyclos accepted for this wallet attempt."
 msgstr "Nombre de demandes d’écriture acceptées par Cyclos pour cette tentative."

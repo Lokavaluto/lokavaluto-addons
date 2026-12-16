@@ -8,6 +8,7 @@ from hashlib import sha256
 from uuid import uuid4
 
 import requests
+from markupsafe import Markup
 from odoo import SUPERUSER_ID, _, api, fields, models
 from odoo.exceptions import AccessError, UserError, ValidationError
 from odoo.osv import expression
@@ -72,7 +73,7 @@ class CyclosUserSync(models.Model):
     """A reusable definition and its history, never a work queue."""
 
     _name = "cyclos.user.sync"
-    _inherit = "cyclos.sync.workflow"
+    _inherit = ["cyclos.sync.workflow", "mail.thread", "mail.activity.mixin"]
     _description = "Cyclos User Synchronization Plan"
 
     currency_id = fields.Many2one(
@@ -129,6 +130,7 @@ class CyclosUserSync(models.Model):
                                      help="Number of attempts for which Odoo cannot tell whether Cyclos accepted a write.")
     missing_count = fields.Integer("Missing users", compute="_compute_summary",
                                    help="Number of attempts for which Cyclos reported that the user no longer exists.")
+    last_attention_signature = fields.Char(copy=False, readonly=True)
 
     @api.onchange("currency_id")
     def _onchange_currency_id(self):
@@ -203,7 +205,10 @@ class CyclosUserSync(models.Model):
             if not internal:
                 definition._check_action_access()
             definitions.append(values)
-        plans = super(CyclosUserSync, self._workflow()).create(definitions).with_env(self.env)
+        model = self._workflow().with_context(mail_create_nosubscribe=True)
+        plans = super(CyclosUserSync, model).create(definitions).with_env(self.env)
+        for plan in plans:
+            plan._message_subscribe(partner_ids=plan.create_uid.partner_id.ids)
         plans.filtered("automatic").currency_id._cyclos_mapping_changed()
         return plans
 
@@ -283,9 +288,70 @@ class CyclosUserSync(models.Model):
             for state in ATTENTION_STATES:
                 plan[f"{state}_count"] = states[state]
 
+    def _notify_attention(self):
+        """Notify once per changed set of outstanding outcomes, not per attempt."""
+        if not self:
+            return
+        Entry = self.env["cyclos.user.sync.entry"].sudo()
+        labels = dict(Entry.fields_get(["state"])["state"]["selection"])
+        for plan in self.sudo().sorted("id"):
+            errors = plan._latest_attention()
+            signature = sha256(json.dumps(sorted({
+                (entry.wallet_id.id or 0, entry.state, entry.error or "") for entry in errors
+            })).encode()).hexdigest() if errors else False
+            if signature == plan.last_attention_signature:
+                continue
+            plan._workflow().last_attention_signature = signature
+            if not errors:
+                continue
+            counts = Counter(entry.state for entry in errors)
+            links = Markup(", ").join(
+                Markup('<a href="/web#id=%s&amp;model=cyclos.user.sync.entry&amp;view_type=form">%s</a>')
+                % (entry.id, entry.id) for entry in errors[:20]
+            )
+            plan.with_context(mail_notify_author=True, mail_notify_force_send=False,
+                              mail_create_nosubscribe=True).message_post(
+                body=Markup("<p>%s</p><p>%s</p><p>%s %s</p>") % (
+                    _("This synchronization plan has entries that need attention."),
+                    ", ".join(f"{labels[state]}: {count}" for state, count in sorted(counts.items())),
+                    _("Entries to review:"), links,
+                ), message_type="comment", subtype_xmlid="mail.mt_comment",
+            )
+
+    def action_attention_entries(self):
+        self.ensure_one()
+        self.check_access_rights("read")
+        self.check_access_rule("read")
+        action = self.env["ir.actions.actions"]._for_xml_id("lcc_cyclos_base.action_cyclos_user_sync_entry")
+        action["domain"] = [("id", "in", [entry.id for entry in self._latest_attention()])]
+        return action
+
+    def action_suspend(self):
+        self.ensure_one()
+        if not self.env.user.has_group("base.group_system"):
+            raise AccessError(_("Only administrators can configure automatic synchronization."))
+        if self.automatic:
+            self.write({"automatic": False})
+        return True
+
+    def action_blocked_wallets(self):
+        self.ensure_one()
+        self.check_access_rights("read")
+        self.check_access_rule("read")
+        self.currency_id.check_access_rights("write")
+        self.currency_id.check_access_rule("write")
+        wallets = self.env["res.partner.backend"].search(self._scope())
+        history = self.sudo()._retry_history([("wallet_id", "in", wallets.ids)])
+        blocked = self._missing_wallets(history)
+        blocked.update(wallet.id for wallet in wallets.sudo()
+                       if wallet.cyclos_user_values and wallet.cyclos_user_values == wallet.cyclos_user_values_refused)
+        action = self.env["ir.actions.actions"]._for_xml_id("lcc_lokavaluto_app_connection.action_wallet_view")
+        action["domain"] = [("id", "in", list(blocked))]
+        return action
+
     @api.model
     def _retry_history(self, domain):
-        """Export evidence that decides what the queue retries."""
+        """Export evidence shared by the queue and the blocked list."""
         return self.env["cyclos.user.sync.entry"].search(domain + [
             ("plan_id.direction", "=", "export"), "|", ("automatic", "=", True),
             ("state", "in", ("applied", "missing")),
@@ -464,6 +530,7 @@ class CyclosUserSync(models.Model):
             self.env["cyclos.user.sync.preview.wallet"].search([
                 ("log_id", "in", interrupted.ids),
             ])._workflow().write({"state": "uncertain", "error": interrupted[0].error})
+        touched = interrupted.plan_id
         ## A previous worker may have committed automatic scratch rows with a send marker.
         Preview.search([("automatic", "=", True)])._workflow().unlink()
         manual = [("automatic", "=", False), ("state", "in", ("reading", "applying"))]
@@ -513,6 +580,7 @@ class CyclosUserSync(models.Model):
                     offline = entry._queue_as_actor("_build")
                     build_seconds.append(time.monotonic() - began)
                 if automatic or not reading:
+                    touched |= plan
                     if automatic and entry.state == "failed":
                         wallet = entry.wallet_id
                         wallet._cyclos_record_sync_error(entry.error, wallet.cyclos_user_values_refused)
@@ -536,6 +604,7 @@ class CyclosUserSync(models.Model):
                 len(build_seconds), sum(build_seconds),
                 sum(build_seconds) / len(build_seconds),
             )
+        touched._notify_attention()
         drain = any(plan.drain and plan.id in progress and plan.currency_id.id not in unreachable
                     and Wallet.search_count(expression.AND([plan._scope(), [
                              ("cyclos_user_sync_needed", "=", True),
@@ -655,6 +724,7 @@ class CyclosUserSyncPreview(models.TransientModel):
                 self._workflow().write(values)
                 rows._apply()
                 self._workflow().state = "done"
+                plan._notify_attention()
         else:
             self._workflow().write(values)
             self.env.ref(CYCLOS_USER_SYNC_CRON)._trigger()

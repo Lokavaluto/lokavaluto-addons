@@ -41,6 +41,8 @@ class TestCyclosSyncViews(CyclosUserFieldsCase):
     def _displayed_fields(self, model, arch):
         """Follow relational fields into their embedded subviews."""
         for node in arch:
+            if "oe_chatter" in (node.get("class") or "").split():
+                continue  ## Standard Odoo chatter widgets are not labeled form fields.
             if node.tag != "field":
                 yield from self._displayed_fields(model, node)
                 continue
@@ -145,6 +147,8 @@ class TestCyclosSyncViews(CyclosUserFieldsCase):
                     field, = arch.xpath(f"//field[@name='{name}']")
                     modifiers = json.loads(field.get("modifiers"))
                     self.assertEqual(modifiers.get("invisible"), [["automatic", "=", False]])
+                for button in arch.xpath("//button[@name='action_attention_entries' or @name='action_blocked_wallets']"):
+                    self.assertEqual(button.getparent().tag, "header")
 
     def test_currency_shows_watched_fields_only_with_a_running_plan(self):
         currency = self._currency()

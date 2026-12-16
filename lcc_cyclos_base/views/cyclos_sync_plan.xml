@@ -313,6 +313,12 @@
                 <header>
                     <button name="action_preview" type="object" string="Preview" class="oe_highlight"
                         attrs="{'invisible': [('id', '=', False)]}" />
+                    <button name="action_suspend" type="object" string="Suspend automatic export"
+                        groups="base.group_system" attrs="{'invisible': ['|', ('id', '=', False), ('automatic', '=', False)]}" />
+                    <button name="action_blocked_wallets" type="object" string="Blocked wallets"
+                        groups="base.group_system" attrs="{'invisible': ['|', ('id', '=', False), ('automatic', '=', False)]}" />
+                    <button name="action_attention_entries" type="object" string="Review entries needing attention"
+                        attrs="{'invisible': [('id', '=', False)]}" />
                     <button name="action_copy_mapping" type="object" string="Copy mapping" groups="base.group_system"
                         attrs="{'invisible': [('id', '=', False)]}" />
                 </header>
@@ -388,6 +394,11 @@
                         </page>
                     </notebook>
                 </sheet>
+                <div class="oe_chatter">
+                    <field name="message_follower_ids" attrs="{'readonly': [('id', '=', False)]}" />
+                    <field name="activity_ids" attrs="{'readonly': [('id', '=', False)]}" />
+                    <field name="message_ids" attrs="{'readonly': [('id', '=', False)]}" />
+                </div>
             </form>
         </field>
     </record>

@@ -147,6 +147,7 @@ class TestCyclosPlanLifecycle(CyclosUserFieldsCase):
             plan._process_queue(50)
         self.assertEqual(len(plan.entry_ids), 3)
         self.assertEqual(plan.refused_count, 0)
+        self.assertFalse(plan.entry_ids.search(plan.action_attention_entries()["domain"]))
 
     def test_preview_refusals_and_missing_logged_only_on_apply(self):
         plan = self._plan("77")
