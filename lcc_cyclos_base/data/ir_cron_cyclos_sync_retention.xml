@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo noupdate="1">
+    <record id="ir_cron_cyclos_sync_retention" model="ir.cron">
+        <field name="name">Currency: prune the Cyclos synchronization journal</field>
+        <field name="model_id" ref="lcc_lokavaluto_app_connection.model_res_alt_currency" />
+        <field name="state">code</field>
+        <field name="code">model._cron_cyclos_sync_retention()</field>
+        <field name="interval_number">1</field>
+        <field name="interval_type">days</field>
+        <field name="numbercall">-1</field>
+        <field name="doall" eval="False" />
+    </record>
+</odoo>

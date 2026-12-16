@@ -25,6 +25,7 @@ from .cyclos_user_field import dump_cyclos_values, watched_path
 ## cannot set state, inject requests, or rewrite an applied entry's undo data.
 _WORKFLOW = object()
 _logger = logging.getLogger(__name__)
+FROZEN_STATES = ("partial", "uncertain", "sending")
 ATTENTION_STATES = ("refused", "failed", "partial", "uncertain", "missing")
 UNREACHABLE = (requests.exceptions.Timeout, requests.exceptions.ConnectionError)
 QUEUE_LOCK = 780261510241
@@ -351,7 +352,7 @@ class CyclosUserSync(models.Model):
 
     @api.model
     def _retry_history(self, domain):
-        """Export evidence shared by the queue and the blocked list."""
+        """Export evidence shared by the queue, the blocked list and retention."""
         return self.env["cyclos.user.sync.entry"].search(domain + [
             ("plan_id.direction", "=", "export"), "|", ("automatic", "=", True),
             ("state", "in", ("applied", "missing")),
@@ -822,6 +823,11 @@ class CyclosUserSyncEntry(models.Model):
         odoo_writes=False, import_notes=False, written_count=0,
         error=False, line_ids=[],
     )
+
+    def _is_frozen(self):
+        return self.state in FROZEN_STATES or bool(self.accepted_count or self.written_count) or (
+            self.state == "applied" and bool(self.requests)
+        )
 
     def _invalidate_sent_values(self):
         """Cyclos may have kept a write even if Odoo later returns to the old value."""

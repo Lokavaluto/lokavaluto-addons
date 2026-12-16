@@ -2043,6 +2043,102 @@ msgid "Missing users"
 msgstr ""
 
 #. module: lcc_cyclos_base
+#: model_terms:ir.ui.view,arch_db:lcc_cyclos_base.res_alt_currency_cyclos_view_form
+msgid "Synchronization journal retention"
+msgstr ""
+
+#. module: lcc_cyclos_base
+#: model:ir.cron,cron_name:lcc_cyclos_base.ir_cron_cyclos_sync_retention
+msgid "Currency: prune the Cyclos synchronization journal"
+msgstr ""
+
+#. module: lcc_cyclos_base
+#: model:ir.model.fields,field_description:lcc_cyclos_base.field_res_alt_currency__cyclos_sync_retention_days
+msgid "Retention days"
+msgstr ""
+
+#. module: lcc_cyclos_base
+#: model:ir.model.fields,field_description:lcc_cyclos_base.field_res_alt_currency__cyclos_sync_retention_line_limit
+msgid "Maximum field lines"
+msgstr ""
+
+#. module: lcc_cyclos_base
+#: model:ir.model.fields,field_description:lcc_cyclos_base.field_res_alt_currency__cyclos_sync_retention_entries
+msgid "Journal entries"
+msgstr ""
+
+#. module: lcc_cyclos_base
+#: model:ir.model.fields,field_description:lcc_cyclos_base.field_res_alt_currency__cyclos_sync_retention_lines
+msgid "Journal field lines"
+msgstr ""
+
+#. module: lcc_cyclos_base
+#: model:ir.model.fields,field_description:lcc_cyclos_base.field_res_alt_currency__cyclos_sync_retention_oldest
+msgid "Oldest journal entry"
+msgstr ""
+
+#. module: lcc_cyclos_base
+#: model:ir.model.fields,field_description:lcc_cyclos_base.field_res_alt_currency__cyclos_sync_retention_size_mb
+msgid "Estimated journal size (MB)"
+msgstr ""
+
+#. module: lcc_cyclos_base
+#: model:ir.model.fields,field_description:lcc_cyclos_base.field_res_alt_currency__cyclos_sync_retention_lines_per_day
+msgid "Field lines per day"
+msgstr ""
+
+#. module: lcc_cyclos_base
+#: model:ir.model.fields,field_description:lcc_cyclos_base.field_res_alt_currency__cyclos_sync_retention_projected_mb
+msgid "Projected journal size (MB)"
+msgstr ""
+
+#. module: lcc_cyclos_base
+#: model:ir.model.fields,help:lcc_cyclos_base.field_res_alt_currency__cyclos_sync_retention_days
+msgid "Delete eligible attempts older than this many days, including resolved undo data. Zero means no age limit."
+msgstr ""
+
+#. module: lcc_cyclos_base
+#: model:ir.model.fields,help:lcc_cyclos_base.field_res_alt_currency__cyclos_sync_retention_line_limit
+msgid "Delete the oldest eligible attempts to meet this limit. Undo data and entries still needed for synchronization are protected. Zero means no limit."
+msgstr ""
+
+#. module: lcc_cyclos_base
+#: model:ir.model.fields,help:lcc_cyclos_base.field_res_alt_currency__cyclos_sync_retention_entries
+msgid "Current number of wallet attempts in this currency's synchronization journal."
+msgstr ""
+
+#. module: lcc_cyclos_base
+#: model:ir.model.fields,help:lcc_cyclos_base.field_res_alt_currency__cyclos_sync_retention_lines
+msgid "Current number of field comparisons retained in this currency's journal."
+msgstr ""
+
+#. module: lcc_cyclos_base
+#: model:ir.model.fields,help:lcc_cyclos_base.field_res_alt_currency__cyclos_sync_retention_oldest
+msgid "Creation date of the oldest retained attempt."
+msgstr ""
+
+#. module: lcc_cyclos_base
+#: model:ir.model.fields,help:lcc_cyclos_base.field_res_alt_currency__cyclos_sync_retention_size_mb
+msgid "Approximate size of the entries and field lines, excluding indexes and chatter."
+msgstr ""
+
+#. module: lcc_cyclos_base
+#: model:ir.model.fields,help:lcc_cyclos_base.field_res_alt_currency__cyclos_sync_retention_lines_per_day
+msgid "Daily average for the retained entries created over the last 30 days."
+msgstr ""
+
+#. module: lcc_cyclos_base
+#: model:ir.model.fields,help:lcc_cyclos_base.field_res_alt_currency__cyclos_sync_retention_projected_mb
+msgid "Estimate using the recent rate and the tighter configured limit. Protected entries can make the actual size larger."
+msgstr ""
+
+#. module: lcc_cyclos_base
+#. odoo-python
+#: code:addons/lcc_cyclos_base/models/cyclos_sync_retention.py:0
+msgid "Journal retention limits cannot be negative."
+msgstr ""
+
+#. module: lcc_cyclos_base
 #: model:ir.model.fields,help:lcc_cyclos_base.field_cyclos_user_sync__missing_count
 msgid "Number of attempts for which Cyclos reported that the user no longer exists."
 msgstr ""

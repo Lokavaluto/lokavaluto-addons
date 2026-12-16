@@ -159,6 +159,33 @@ Cyclos value.
   off), booleans give ``true`` / ``false``, dates their ISO form. A
   Cyclos field that is not listed is left as it is.
 
+#### Synchronization journal retention
+
+In the currency's **Cyclos user fields** tab, administrators can set
+**Retention days**, **Maximum field lines**, or both. Zero leaves that limit
+off. The daily action removes old eligible attempts first, then removes the
+oldest eligible attempts until the field-line count meets the limit or there
+is nothing else it can safely delete. It logs the entry and field-line counts
+removed. A plan remains with its definition and chatter even if every entry
+has been removed.
+
+Retention covers the journal, not temporary previews. Cleanup keeps sends in
+progress and the latest export evidence used for automatic retries. It preserves unresolved
+partial sends and the evidence used to skip missing users. The line limit
+does not remove uncertain attempts or entries with accepted writes. These can
+expire by age once no other rule protects them.
+An uncertain attempt does not require keeping a later successful export.
+Undo data can only expire by age,
+not because the journal reached its line limit. In particular, protected
+records may leave the line limit unmet. Once an eligible attempt expires,
+its stored requests and old values are no longer available for review or undo.
+
+The currency shows the current entry and line totals, the oldest attempt,
+estimated size excluding indexes and chatter, and the daily line average
+for the last 30 days. The projection uses that recent rate for the age limit
+and the observed size per line for the line limit, taking the smaller estimate
+when both are set. It is not a storage guarantee.
+
 #### Reviewing synchronization errors
 
 New plans subscribe their creator to the plan's chatter. Add other followers

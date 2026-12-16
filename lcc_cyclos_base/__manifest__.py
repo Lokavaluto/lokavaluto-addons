@@ -32,6 +32,7 @@
         "data/mail_template_cyclos_link.xml",
         "data/ir_cron_cyclos_password_setup.xml",
         "data/ir_cron_cyclos_user_fields.xml",
+        "data/ir_cron_cyclos_sync_retention.xml",
     ],
     "assets": {
         "web.assets_frontend": [

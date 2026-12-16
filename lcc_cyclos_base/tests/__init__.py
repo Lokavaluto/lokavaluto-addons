@@ -22,5 +22,6 @@ from . import test_cyclos_user_fields_defaults
 from . import test_cyclos_sync_plan
 from . import test_cyclos_sync_concurrency
 from . import test_cyclos_sync_errors
+from . import test_cyclos_sync_retention
 from . import test_cyclos_import
 from . import test_cyclos_sync_views

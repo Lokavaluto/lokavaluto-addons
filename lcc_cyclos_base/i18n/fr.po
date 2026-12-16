@@ -2059,6 +2059,102 @@ msgid "Missing users"
 msgstr "Utilisateurs introuvables"
 
 #. module: lcc_cyclos_base
+#: model_terms:ir.ui.view,arch_db:lcc_cyclos_base.res_alt_currency_cyclos_view_form
+msgid "Synchronization journal retention"
+msgstr "Conservation du journal de synchronisation"
+
+#. module: lcc_cyclos_base
+#: model:ir.cron,cron_name:lcc_cyclos_base.ir_cron_cyclos_sync_retention
+msgid "Currency: prune the Cyclos synchronization journal"
+msgstr "Monnaie : nettoyer le journal de synchronisation Cyclos"
+
+#. module: lcc_cyclos_base
+#: model:ir.model.fields,field_description:lcc_cyclos_base.field_res_alt_currency__cyclos_sync_retention_days
+msgid "Retention days"
+msgstr "Durée de conservation (jours)"
+
+#. module: lcc_cyclos_base
+#: model:ir.model.fields,field_description:lcc_cyclos_base.field_res_alt_currency__cyclos_sync_retention_line_limit
+msgid "Maximum field lines"
+msgstr "Nombre maximal de lignes de champs"
+
+#. module: lcc_cyclos_base
+#: model:ir.model.fields,field_description:lcc_cyclos_base.field_res_alt_currency__cyclos_sync_retention_entries
+msgid "Journal entries"
+msgstr "Entrées du journal"
+
+#. module: lcc_cyclos_base
+#: model:ir.model.fields,field_description:lcc_cyclos_base.field_res_alt_currency__cyclos_sync_retention_lines
+msgid "Journal field lines"
+msgstr "Lignes de champs du journal"
+
+#. module: lcc_cyclos_base
+#: model:ir.model.fields,field_description:lcc_cyclos_base.field_res_alt_currency__cyclos_sync_retention_oldest
+msgid "Oldest journal entry"
+msgstr "Plus ancienne entrée du journal"
+
+#. module: lcc_cyclos_base
+#: model:ir.model.fields,field_description:lcc_cyclos_base.field_res_alt_currency__cyclos_sync_retention_size_mb
+msgid "Estimated journal size (MB)"
+msgstr "Taille estimée du journal (Mo)"
+
+#. module: lcc_cyclos_base
+#: model:ir.model.fields,field_description:lcc_cyclos_base.field_res_alt_currency__cyclos_sync_retention_lines_per_day
+msgid "Field lines per day"
+msgstr "Lignes de champs par jour"
+
+#. module: lcc_cyclos_base
+#: model:ir.model.fields,field_description:lcc_cyclos_base.field_res_alt_currency__cyclos_sync_retention_projected_mb
+msgid "Projected journal size (MB)"
+msgstr "Taille prévue du journal (Mo)"
+
+#. module: lcc_cyclos_base
+#: model:ir.model.fields,help:lcc_cyclos_base.field_res_alt_currency__cyclos_sync_retention_days
+msgid "Delete eligible attempts older than this many days, including resolved undo data. Zero means no age limit."
+msgstr "Supprime les tentatives admissibles plus anciennes que ce nombre de jours, y compris les données d’annulation des cas résolus. Zéro signifie aucune limite d’âge."
+
+#. module: lcc_cyclos_base
+#: model:ir.model.fields,help:lcc_cyclos_base.field_res_alt_currency__cyclos_sync_retention_line_limit
+msgid "Delete the oldest eligible attempts to meet this limit. Undo data and entries still needed for synchronization are protected. Zero means no limit."
+msgstr "Supprime les plus anciennes tentatives admissibles pour respecter cette limite. Les données d’annulation et les entrées encore nécessaires à la synchronisation sont protégées. Zéro signifie aucune limite."
+
+#. module: lcc_cyclos_base
+#: model:ir.model.fields,help:lcc_cyclos_base.field_res_alt_currency__cyclos_sync_retention_entries
+msgid "Current number of wallet attempts in this currency's synchronization journal."
+msgstr "Nombre actuel de tentatives de synchronisation des portefeuilles dans le journal de cette monnaie."
+
+#. module: lcc_cyclos_base
+#: model:ir.model.fields,help:lcc_cyclos_base.field_res_alt_currency__cyclos_sync_retention_lines
+msgid "Current number of field comparisons retained in this currency's journal."
+msgstr "Nombre actuel de comparaisons de champs conservées dans le journal de cette monnaie."
+
+#. module: lcc_cyclos_base
+#: model:ir.model.fields,help:lcc_cyclos_base.field_res_alt_currency__cyclos_sync_retention_oldest
+msgid "Creation date of the oldest retained attempt."
+msgstr "Date de création de la plus ancienne tentative conservée."
+
+#. module: lcc_cyclos_base
+#: model:ir.model.fields,help:lcc_cyclos_base.field_res_alt_currency__cyclos_sync_retention_size_mb
+msgid "Approximate size of the entries and field lines, excluding indexes and chatter."
+msgstr "Taille approximative des entrées et lignes de champs, sans les index ni les discussions."
+
+#. module: lcc_cyclos_base
+#: model:ir.model.fields,help:lcc_cyclos_base.field_res_alt_currency__cyclos_sync_retention_lines_per_day
+msgid "Daily average for the retained entries created over the last 30 days."
+msgstr "Moyenne quotidienne pour les entrées conservées créées au cours des 30 derniers jours."
+
+#. module: lcc_cyclos_base
+#: model:ir.model.fields,help:lcc_cyclos_base.field_res_alt_currency__cyclos_sync_retention_projected_mb
+msgid "Estimate using the recent rate and the tighter configured limit. Protected entries can make the actual size larger."
+msgstr "Estimation fondée sur le rythme récent et la limite configurée la plus stricte. Les entrées protégées peuvent augmenter la taille réelle."
+
+#. module: lcc_cyclos_base
+#. odoo-python
+#: code:addons/lcc_cyclos_base/models/cyclos_sync_retention.py:0
+msgid "Journal retention limits cannot be negative."
+msgstr "Les limites de conservation du journal ne peuvent pas être négatives."
+
+#. module: lcc_cyclos_base
 #: model:ir.model.fields,help:lcc_cyclos_base.field_cyclos_user_sync__missing_count
 msgid "Number of attempts for which Cyclos reported that the user no longer exists."
 msgstr "Nombre de tentatives pour lesquelles Cyclos indique que l’utilisateur n’existe plus."

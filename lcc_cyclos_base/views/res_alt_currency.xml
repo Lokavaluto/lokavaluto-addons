@@ -72,6 +72,20 @@
                       groups="lcc_lokavaluto_app_connection.group_wallet_accounts_manager,base.group_system"
                       context="{'default_currency_id': id}"
                       attrs="{'invisible': [('id', '=', False)]}" />
+                  <group string="Synchronization journal retention" groups="base.group_system">
+                    <group>
+                      <field name="cyclos_sync_retention_days" />
+                      <field name="cyclos_sync_retention_line_limit" />
+                    </group>
+                    <group>
+                      <field name="cyclos_sync_retention_entries" />
+                      <field name="cyclos_sync_retention_lines" />
+                      <field name="cyclos_sync_retention_size_mb" />
+                      <field name="cyclos_sync_retention_oldest" />
+                      <field name="cyclos_sync_retention_lines_per_day" />
+                      <field name="cyclos_sync_retention_projected_mb" />
+                    </group>
+                  </group>
                 </page>
               </notebook>
             </xpath>
