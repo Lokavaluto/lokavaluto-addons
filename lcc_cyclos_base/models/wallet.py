@@ -4,16 +4,17 @@ import logging
 import requests
 
 from odoo import api, fields, models
+from odoo.exceptions import UserError
 
 from odoo.addons.lcc_lokavaluto_app_connection import tools
 
 _logger = logging.getLogger(__name__)
 
 
-class ResPartnerBackend(models.Model):
+class ResWallet(models.Model):
     """Add backend commom property for local currency."""
 
-    _inherit = "res.partner.backend"
+    _inherit = "res.wallet"
 
     ## Raw answer of Cyclos to the wallet creation, kept for the wallet
     ## accounts managers who create and validate wallets: nothing reads it.
@@ -28,7 +29,7 @@ class ResPartnerBackend(models.Model):
     def write(self, vals):
         if vals.get("cyclos_id"):
             vals["ident"] = vals.get("cyclos_id")
-        return super(ResPartnerBackend, self).write(vals)
+        return super(ResWallet, self).write(vals)
 
     def get_wallet_json_data(self):
         """Returns normalized wallet data in JSON
@@ -61,18 +62,17 @@ class ResPartnerBackend(models.Model):
                     msg = "Safe partner has more than one public profile"
                     raise ValueError(msg)
 
-                ## Safe wallet is configured and has a public profile
-                data["safe_wallet_recipient"] = safe_wallet_profile_info[0]
-
-                monujo_backends = (
-                    safe_wallet_partner.lcc_backend_ids._update_search_data(
-                        [self.alt_currency_id.uri],
-                    )
-                )
-                if len(monujo_backends) > 1:
-                    msg = "Safe partner has more than one wallet"
-                    raise ValueError(msg)
-                data["safe_wallet_recipient"]["monujo_backends"] = monujo_backends
+                ## Safe wallet is configured and has a public profile. Login
+                ## must not fail on a configuration error: log it instead.
+                try:
+                    safe_wallet = self.alt_currency_id.sudo()._get_safe_wallet()
+                except UserError as e:
+                    _logger.error("Safe wallet recipient not sent: %s", e.args[0])
+                else:
+                    data["safe_wallet_recipient"] = safe_wallet_profile_info[0]
+                    data["safe_wallet_recipient"][
+                        "monujo_backends"
+                    ] = safe_wallet._update_search_data([self.alt_currency_id.uri])
 
             else:
                 _logger.error(
