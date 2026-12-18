@@ -7,7 +7,7 @@ class TestResAltCurrency(TransactionComponentCase):
 
         self.ResUsers = self.env["res.users"]
         self.ResPartner = self.env["res.partner"]
-        self.ResPartnerBackend = self.env["res.partner.backend"]
+        self.ResWallet = self.env["res.wallet"]
         self.ResAltCurrency = self.env["res.alt.currency"]
 
         self.currency_A_unit_product = self.env.ref(
@@ -39,3 +39,9 @@ class TestResAltCurrency(TransactionComponentCase):
 
         result = json_data == expected_result
         self.assertTrue(result)
+
+    def test_automatic_topup_needs_nothing_without_engine_rule(self):
+        """Each engine add-on tells what its own currencies need."""
+        self.assertFalse(self.currency_A.automatic_topup_issue)
+        self.currency_A.activate_automatic_topup = True
+        self.assertTrue(self.currency_A.activate_automatic_topup)

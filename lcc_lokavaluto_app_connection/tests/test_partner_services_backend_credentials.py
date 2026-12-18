@@ -11,7 +11,7 @@ class TestPartnerServiceBackendCredentials(TransactionComponentCase):
 
         self.ResUsers = self.env["res.users"]
         self.ResPartner = self.env["res.partner"]
-        self.ResPartnerBackend = self.env["res.partner.backend"]
+        self.ResWallet = self.env["res.wallet"]
         self.ResAltCurrency = self.env["res.alt.currency"]
 
         self.currency_unit_product = self.env.ref(
@@ -44,7 +44,7 @@ class TestPartnerServiceBackendCredentials(TransactionComponentCase):
         self.partner_1.public_profile_id.email = "john@doe.com"
 
         # Create wallets
-        self.wallet_A_1 = self.ResPartnerBackend.create(
+        self.wallet_A_1 = self.ResWallet.create(
             {
                 "partner_id": self.partner_1.id,
                 "name": "foo:15487589688745824",
@@ -54,7 +54,7 @@ class TestPartnerServiceBackendCredentials(TransactionComponentCase):
                 "active": True,
             }
         )
-        self.wallet_A_2 = self.ResPartnerBackend.create(
+        self.wallet_A_2 = self.ResWallet.create(
             {
                 "partner_id": self.partner_1.id,
                 "name": "foo:36fdqfldfqlkhfkqff",
@@ -64,7 +64,7 @@ class TestPartnerServiceBackendCredentials(TransactionComponentCase):
                 "active": True,
             }
         )
-        self.wallet_B_1 = self.ResPartnerBackend.create(
+        self.wallet_B_1 = self.ResWallet.create(
             {
                 "partner_id": self.partner_1.id,
                 "name": "foo:ugfvq;rueqv51qvrhvqr",
@@ -74,7 +74,7 @@ class TestPartnerServiceBackendCredentials(TransactionComponentCase):
                 "active": True,
             }
         )
-        self.wallet_B_2 = self.ResPartnerBackend.create(
+        self.wallet_B_2 = self.ResWallet.create(
             {
                 "partner_id": self.partner_1.id,
                 "name": "foo:tdfdsvqj656fdferf56vlrjq",
@@ -94,7 +94,7 @@ class TestPartnerServiceBackendCredentials(TransactionComponentCase):
         )
         currency_A_backend_key = f"{self.currencyA.engine}:{self.currencyA.ident}"
         currency_B_backend_key = f"{self.currencyB.engine}:{self.currencyB.ident}"
-        with collection.work_on("res.partner.backend") as work:
+        with collection.work_on("res.wallet") as work:
             # Notice : I did not understand which model I should put in work_on() argument
             service = work.component(usage="partner")
             result = service.backend_credentials()
@@ -105,6 +105,7 @@ class TestPartnerServiceBackendCredentials(TransactionComponentCase):
                     "accounts": [
                         {
                             "wallet_uri": "foo://currencyA/wallet/15487589688745824",
+                            "label": "",
                             "active": True,
                             "is_topup_allowed": True,
                             "is_payment_request_allowed": False,
@@ -113,6 +114,7 @@ class TestPartnerServiceBackendCredentials(TransactionComponentCase):
                         },
                         {
                             "wallet_uri": "foo://currencyA/wallet/36fdqfldfqlkhfkqff",
+                            "label": "",
                             "active": True,
                             "is_topup_allowed": True,
                             "is_payment_request_allowed": False,
@@ -128,6 +130,7 @@ class TestPartnerServiceBackendCredentials(TransactionComponentCase):
                     "accounts": [
                         {
                             "wallet_uri": "foo://currencyB/wallet/rueqv51qvrhvqr",
+                            "label": "",
                             "active": True,
                             "is_topup_allowed": True,
                             "is_payment_request_allowed": False,
@@ -136,6 +139,7 @@ class TestPartnerServiceBackendCredentials(TransactionComponentCase):
                         },
                         {
                             "wallet_uri": "foo://currencyB/wallet/tdfdsvqj656fdferf56vlrjq",
+                            "label": "",
                             "active": True,
                             "is_topup_allowed": True,
                             "is_payment_request_allowed": False,
@@ -159,3 +163,22 @@ class TestPartnerServiceBackendCredentials(TransactionComponentCase):
                 self.assertIn("authorized_actions", account)
                 self.assertIsInstance(account["auth_context"], dict)
                 self.assertIsInstance(account["authorized_actions"], list)
+
+    def test_wallets_are_returned_oldest_first_with_stable_ties(self):
+        self.wallet_A_1.write({"create_date": "2026-01-02 12:00:00", "label": "A"})
+        self.wallet_A_2.write({"create_date": "2026-01-01 12:00:00", "label": "Z"})
+        (self.wallet_B_1 | self.wallet_B_2).write({"create_date": "2026-01-01 12:00:00"})
+
+        def wallet_uris():
+            return {
+                entry["type"]: [account["wallet_uri"] for account in entry["accounts"]]
+                for entry in self.partner_1.get_partner_wallets_credentials()
+            }
+
+        expected = {
+            "foo:currencyA": [self.wallet_A_2.uri, self.wallet_A_1.uri],
+            "foo:currencyB": [self.wallet_B_1.uri, self.wallet_B_2.uri],
+        }
+        self.assertEqual(wallet_uris(), expected)
+        self.wallet_A_2.label = "A renamed main wallet"
+        self.assertEqual(wallet_uris(), expected)

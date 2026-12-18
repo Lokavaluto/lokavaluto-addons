@@ -42,7 +42,7 @@ class TestWalletKeystoreAccess(ComchainTestCase):
     def _backend_credentials(self, user):
         as_new_request(self.env)
         collection = self.env["lokavaluto.private.services"].with_user(user).browse(1)
-        with collection.work_on("res.partner.backend") as work:
+        with collection.work_on("res.wallet") as work:
             return work.component(usage="partner").backend_credentials()
 
     def _wallet_get(self, caller, wallet_ident):
@@ -131,7 +131,7 @@ class TestWalletKeystoreAccess(ComchainTestCase):
         self.env.cr.precommit.run()
         tracked = self.env["mail.tracking.value"].search(
             [
-                ("mail_message_id.model", "=", "res.partner.backend"),
+                ("mail_message_id.model", "=", "res.wallet"),
                 ("mail_message_id.res_id", "=", alice.wallet.id),
                 ("field.name", "in", SECRET_FIELDS),
             ]

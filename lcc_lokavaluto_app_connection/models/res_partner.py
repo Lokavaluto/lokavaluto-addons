@@ -11,7 +11,7 @@ class ResPartner(models.Model):
     _inherit = "res.partner"
 
     lcc_backend_ids = fields.One2many(
-        "res.partner.backend", "partner_id", string="Local Currency Wallets"
+        "res.wallet", "partner_id", string="Local Currency Wallets"
     )
     nb_wallets = fields.Integer(
         "Nb Wallets", readonly=True, compute="_compute_nb_wallets"
@@ -46,7 +46,7 @@ class ResPartner(models.Model):
         if len(wallets) > 0:
             return wallets
         else:
-            return self.env["res.partner.backend"]
+            return self.env["res.wallet"]
 
     def backends(self):
         """
@@ -62,7 +62,9 @@ class ResPartner(models.Model):
 
     def get_partner_wallets_credentials(self):
         data = []
-        wallets = self.lcc_backend_ids.filtered(lambda x: x.active == True)
+        wallets = self.lcc_backend_ids.filtered(lambda x: x.active == True).sorted(
+            lambda wallet: (wallet.create_date, wallet.id)
+        )
         if len(wallets) == 0:
             all_alt_currencies = self.env["res.alt.currency"].search(
                 [("active", "=", True)]
@@ -90,6 +92,13 @@ class ResPartner(models.Model):
             else:
                 # Merge accounts
                 merged_data[t]["accounts"].extend(item["accounts"])
+                # The safe wallet is the currency's: keep it as soon as one
+                # wallet provides it, each account's "reconvert" action
+                # telling whether that wallet may reconvert
+                if "safe_wallet_recipient" in item:
+                    merged_data[t].setdefault(
+                        "safe_wallet_recipient", item["safe_wallet_recipient"]
+                    )
 
         data = list(merged_data.values())
         return data

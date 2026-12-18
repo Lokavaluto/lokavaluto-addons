@@ -17,9 +17,9 @@ class TestComchainRemoteCalls(ComchainTestCase):
 
     def test_currency_moves_are_not_remote(self):
         methods = [
-            ("res.partner.backend", "credit_wallet"),
-            ("res.partner.backend", "send_nant_transaction"),
-            ("res.partner.backend", "get_wallet_balance"),
+            ("res.wallet", "credit_wallet"),
+            ("res.wallet", "send_nant_transaction"),
+            ("res.wallet", "get_wallet_balance"),
             ("credit.request", "credit_wallet"),
             ("credit.request", "compute_amount_to_credit"),
             ("credit.request", "renew_credit_attempt"),

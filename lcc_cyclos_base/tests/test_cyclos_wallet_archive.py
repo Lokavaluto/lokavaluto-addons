@@ -38,7 +38,7 @@ class TestCyclosWalletArchive(TransactionComponentCase):
                 "groups_id": [Command.set([self.env.ref("base.group_portal").id])],
             }
         )
-        wallet = self.env["res.partner.backend"].create(
+        wallet = self.env["res.wallet"].create(
             {
                 "name": f"cyclos:{cyclos_id}",
                 "alt_currency_id": self.currency.id,
@@ -62,7 +62,7 @@ class TestCyclosWalletArchive(TransactionComponentCase):
         }
         http_request.future_response.headers = {}
         collection = self.env["lokavaluto.private.services"].with_user(user).browse(1)
-        with collection.work_on("res.partner.backend") as work:
+        with collection.work_on("res.wallet") as work:
             service = work.component(usage="wallet")
             with patch.object(svc, "request", http_request):
                 return service.archive(target_ident)

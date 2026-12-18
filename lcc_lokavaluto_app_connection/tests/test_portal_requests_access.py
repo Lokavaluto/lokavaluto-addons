@@ -55,7 +55,7 @@ class TestPortalRequestsAccess(TransactionComponentCase):
                 "groups_id": [Command.set([self.env.ref("base.group_portal").id])],
             }
         )
-        wallet = self.env["res.partner.backend"].create(
+        wallet = self.env["res.wallet"].create(
             {
                 "name": f"foo:{login}",
                 "alt_currency_id": self.currency.id,
@@ -96,7 +96,7 @@ class TestPortalRequestsAccess(TransactionComponentCase):
     def _partner_service(self, user):
         as_new_request(self.env)
         collection = self.env["lokavaluto.private.services"].with_user(user).browse(1)
-        with collection.work_on("res.partner.backend") as work:
+        with collection.work_on("res.wallet") as work:
             return work.component(usage="partner")
 
     def _assert_refused(self, call):

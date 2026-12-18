@@ -70,19 +70,18 @@ class CyclosService(Component):
         partner_ids = partner.search(
             [("lcc_backend_ids.cyclos_id", "in", params.addresses)]
         )
-        res = {}
+        wallets = self.env["res.wallet"]
         for partner in partner_ids:
-            wallets = partner.get_wallets_by_currency_type("cyclos")
-            for wallet in wallets:
-                res[wallet.cyclos_id] = {
-                    "partner_id": partner.id,
-                    "public_name": partner.public_name,
-                }
+            wallets |= partner.get_wallets_by_currency_type("cyclos")
+        res = {
+            wallet.cyclos_id: info
+            for wallet, info in wallets._get_contact_info().items()
+        }
         # Historical transactions still need names after a wallet is archived.
         # Resolve only missing addresses so the active owner always wins.
         missing = set(params.addresses) - res.keys()
         res.update(
-            self.env["res.partner.backend"]._get_archived_wallet_contacts(
+            self.env["res.wallet"]._get_archived_wallet_contacts(
                 missing, "cyclos", "cyclos_id"
             )
         )
