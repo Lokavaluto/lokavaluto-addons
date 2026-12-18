@@ -43,7 +43,7 @@ class TestAdminEndpoints(ComchainTestCase):
         collection = (
             self.env["lokavaluto.private.services"].with_user(member.user).browse(1)
         )
-        with collection.work_on("res.partner.backend") as work:
+        with collection.work_on("res.wallet") as work:
             return work.component(usage=usage)
 
     def _calls(self, caller, pending, credit_request):

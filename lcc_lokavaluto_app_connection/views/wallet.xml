@@ -2,7 +2,7 @@
 <odoo>
     <record id="wallet_form_view" model="ir.ui.view">
         <field name="name">wallet.form.view</field>
-        <field name="model">res.partner.backend</field>
+        <field name="model">res.wallet</field>
         <field name="priority">0</field>
         <field name="arch" type="xml">
             <form string="Digital Currency Wallet" create="0">
@@ -32,6 +32,7 @@
                     <group name="general_info">
                         <group>
                             <field name="name" />
+                            <field name="label" />
                             <field name="partner_id" />
 			    <field name="alt_currency_id" />
                             <field name="type" readonly="True"/>
@@ -73,7 +74,7 @@
 
     <record id="wallet_view_tree" model="ir.ui.view">
         <field name="name">wallet.view.tree</field>
-        <field name="model">res.partner.backend</field>
+        <field name="model">res.wallet</field>
         <field name="arch" type="xml">
             <tree string="Digital Currency Wallet"
 		  decoration-muted="status == 'inactive'"
@@ -81,6 +82,7 @@
 		  decoration-success="status == 'active'"
 		  decoration-danger="status == 'blocked'" >
                 <field name="name" />
+                <field name="label" optional="show" />
                 <field name="partner_id" />
 		<field name="alt_currency_id" />
 		<field name="type" />
@@ -96,7 +98,7 @@
 
     <record id="wallet_view_search" model="ir.ui.view">
         <field name="name">wallet.view.search</field>
-        <field name="model">res.partner.backend</field>
+        <field name="model">res.wallet</field>
         <field name="arch" type="xml">
             <search string="Search wallets">
                 <field name="name" string="Name" />

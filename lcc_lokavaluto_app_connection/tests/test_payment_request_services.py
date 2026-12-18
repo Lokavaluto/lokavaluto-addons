@@ -18,7 +18,7 @@ class TestResWallet(TransactionComponentCase):
         self.ResCompany = self.env["res.company"]
         self.ResUsers = self.env["res.users"]
         self.ResPartner = self.env["res.partner"]
-        self.ResPartnerBackend = self.env["res.partner.backend"]
+        self.ResWallet = self.env["res.wallet"]
         self.ResAltCurrency = self.env["res.alt.currency"]
         self.PaymentRequest = self.env["payment.request"]
         self.Services = self.env["lokavaluto.private.services"]
@@ -66,12 +66,13 @@ class TestResWallet(TransactionComponentCase):
         )
 
     def _create_res_partner_backend(self, partner, currency, ident="98765"):
-        return self.ResPartnerBackend.create(
+        return self.ResWallet.create(
             {
                 "name": f"foo:{ident}",
                 "alt_currency_id": currency.id,
                 "partner_id": partner.id,
-                "ident": ident
+                "ident": ident,
+                "status": "active",
             }
         )
 
@@ -239,6 +240,9 @@ class TestResWallet(TransactionComponentCase):
         wallet_1 = self._create_res_partner_backend(partner, currency, ident="12345")
         wallet_2 = self._create_res_partner_backend(partner, currency, ident="67890")
         wallet_3 = self._create_res_partner_backend(partner, currency, ident="54321")
+        # The rows carry the public wallet names, empty for an unnamed wallet,
+        # and tell that their owner has several wallets
+        wallet_1.label = "Shop"
         payment_request_1 = self._create_payment_request(
             creator_wallet=wallet_1,
             sender_wallet=wallet_2,
@@ -279,11 +283,16 @@ class TestResWallet(TransactionComponentCase):
                     "id": payment_request_1.id,
                     "create_date": payment_requests[0]["create_date"],
                     "creator_name": partner.name,
+                    "creator_wallet_label": "Shop",
                     "creator_wallet_uri": wallet_1_backend_key,
                     "sender_name": partner.name,
+                    "sender_wallet_label": "",
+                    "sender_wallet_has_siblings": True,
                     "sender_partner_id": partner.id,
                     "sender_wallet_uri": wallet_2_backend_key,
                     "receiver_name": partner.name,
+                    "receiver_wallet_label": "Shop",
+                    "receiver_wallet_has_siblings": True,
                     "receiver_partner_id": partner.id,
                     "receiver_wallet_uri": wallet_1_backend_key,
                     "amount": 75.0,
@@ -294,11 +303,16 @@ class TestResWallet(TransactionComponentCase):
                     "id": payment_request_2.id,
                     "create_date": payment_requests[1]["create_date"],
                     "creator_name": partner.name,
+                    "creator_wallet_label": "Shop",
                     "creator_wallet_uri": wallet_1_backend_key,
                     "sender_name": partner.name,
+                    "sender_wallet_label": "Shop",
+                    "sender_wallet_has_siblings": True,
                     "sender_partner_id": partner.id,
                     "sender_wallet_uri": wallet_1_backend_key,
                     "receiver_name": partner.name,
+                    "receiver_wallet_label": "",
+                    "receiver_wallet_has_siblings": True,
                     "receiver_partner_id": partner.id,
                     "receiver_wallet_uri": wallet_2_backend_key,
                     "amount": 125.0,
@@ -354,11 +368,16 @@ class TestResWallet(TransactionComponentCase):
                     "id": payment_request_2.id,
                     "create_date": payment_requests[0]["create_date"],
                     "creator_name": partner.name,
+                    "creator_wallet_label": "",
                     "creator_wallet_uri": wallet_1_backend_key,
                     "sender_name": partner.name,
+                    "sender_wallet_label": "",
+                    "sender_wallet_has_siblings": True,
                     "sender_partner_id": partner.id,
                     "sender_wallet_uri": wallet_1_backend_key,
                     "receiver_name": partner.name,
+                    "receiver_wallet_label": "",
+                    "receiver_wallet_has_siblings": True,
                     "receiver_partner_id": partner.id,
                     "receiver_wallet_uri": wallet_2_backend_key,
                     "amount": 125.0,
@@ -369,6 +388,33 @@ class TestResWallet(TransactionComponentCase):
             self.maxDiff = None
             self.assertEqual(len(payment_requests), 1)
             self.assertEqual(payment_requests, expected_requests)
+
+    def test_payment_request_service_list_tells_owners_with_several_wallets(self):
+        """A wallet is to be named only when its owner has several."""
+        company = self._create_company()
+        currency = self._create_alt_currency()
+        partner = self._create_res_partner()
+        user = self._create_res_user(partner=partner, company=company)
+        wallet = self._create_res_partner_backend(partner, currency, ident="12345")
+        bob = self._create_res_partner(name="Bob")
+        bob_wallet = self._create_res_partner_backend(bob, currency, ident="67890")
+        self._create_res_partner_backend(bob, currency, ident="54321")
+        self._create_payment_request(
+            creator_wallet=wallet,
+            sender_wallet=bob_wallet,
+            receiver_wallet=wallet,
+            amount=75.0,
+            message="Payment Request",
+        )
+        collection = self.Services.with_user(user).browse(1)
+
+        with collection.work_on("payment.request") as work:
+            service = work.component(usage="payment_request")
+            params = ListPaymentRequestsParams()
+            (row,) = self._lcc_call(service, wallet, "list_payment_requests", params)
+
+        self.assertTrue(row["sender_wallet_has_siblings"])
+        self.assertFalse(row["receiver_wallet_has_siblings"])
 
     def test_payment_request_service_update_1(self):
         """Update a payment request to 'paid' status

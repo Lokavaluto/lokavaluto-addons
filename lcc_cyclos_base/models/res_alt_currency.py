@@ -8,7 +8,7 @@ import requests
 from requests.auth import HTTPBasicAuth
 from werkzeug.exceptions import NotFound
 
-from odoo import fields, models
+from odoo import api, fields, models
 
 _logger = logging.getLogger(__name__)
 
@@ -45,6 +45,8 @@ class AlternativeCurrency(models.Model):
         "res.partner",
         string="Cyclos Debit Wallet Partner",
         tracking=True,
+        help="Partner receiving reconversions. It must have exactly one "
+        "wallet in this currency.",
     )
 
     cyclos_date_last_reconversion_check = fields.Datetime(
@@ -247,3 +249,21 @@ class AlternativeCurrency(models.Model):
             *super()._safe_wallet_partners(),
             self.cyclos_debit_wallet_partner,
         ]
+
+    def _get_safe_wallet(self):
+        self.ensure_one()
+        if self.engine != "cyclos":
+            return super()._get_safe_wallet()
+        return self._get_technical_wallet(
+            self.cyclos_debit_wallet_partner, "Cyclos debit wallet"
+        )
+
+    def _technical_wallet_partners(self):
+        partners = super()._technical_wallet_partners()
+        if self.engine == "cyclos":
+            partners |= self.cyclos_debit_wallet_partner
+        return partners
+
+    @api.constrains("engine", "cyclos_debit_wallet_partner")
+    def _check_cyclos_technical_partners(self):
+        self._check_technical_wallet_partners()
