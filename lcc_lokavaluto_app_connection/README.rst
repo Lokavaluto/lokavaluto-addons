@@ -18,6 +18,20 @@ Utilisation
 You can choose to allow sending allocation to individuals or not
 Go to "Settings">"Digital Currency">"allow credit request only to company"
 
+Payment-based immutability
+==========================
+
+A credit request is locked as soon as a payment transaction linked to its
+sale order or invoice is recorded in Odoo (``authorized`` or ``done``
+state). Its amount, wallet, sale order, requester and credit aggregation
+settings can no longer be modified, and the request cannot be deleted.
+Archive it instead.
+
+The lock intentionally ignores the states of the sale order and the
+invoice: those documents may be stale or not yet committed while the
+payment is being processed. Fields added by other modules are not locked
+by default.
+
 Known issues / Roadmap
 ======================
 
