@@ -73,8 +73,8 @@ class TestCyclosPlanLifecycle(CyclosUserFieldsCase):
         self.assertFalse(plan.entry_ids)
         self.assertEqual(preview.state, "ready")
         row, line = preview.entry_ids, preview.line_ids
-        self.assertEqual((line.name, line.cyclos_value, line.odoo_value, line.action),
-                         ("city", "Old", "Nantes", "replace"))
+        self.assertEqual((line.name, line.expression, line.cyclos_value, line.odoo_value, line.action),
+                         ("city", "partner_id.city", "Old", "Nantes", "replace"))
         with db_connect(self.cr.dbname).cursor() as holder, patch(REQUEST_PATH) as http:
             holder.execute("SELECT pg_advisory_xact_lock(%s)", [QUEUE_LOCK])
             with self.assertRaisesRegex(UserError, "A synchronization pass is running"):
@@ -88,7 +88,7 @@ class TestCyclosPlanLifecycle(CyclosUserFieldsCase):
             preview.action_apply()
         self.assertEqual(preview.action_close(), {"type": "ir.actions.act_window_close"})
         self.assertFalse(preview.exists() or row.exists() or line.exists())
-        self.assertEqual(plan.entry_ids.line_ids.odoo_value, "Nantes")
+        self.assertEqual(plan.entry_ids.line_ids.expression, "partner_id.city")
         plan.name = "Editable after apply"
         with self.assertRaises(UserError):
             plan.unlink()

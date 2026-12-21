@@ -191,6 +191,14 @@ class TestCyclosSyncViews(CyclosUserFieldsCase):
         self.assertIn("can_apply", button.get("attrs"))
         self.assertTrue(button.get("confirm"))
 
+    def test_expression_in_field_change_lists_and_search(self):
+        for suffix in ("line_view_tree", "line_view_search", "entry_view_form", "view_form"):
+            view = self.env.ref(f"lcc_cyclos_base.cyclos_user_sync_{suffix}")
+            arch = etree.fromstring(view.arch_db)
+            root = "//field[@name='line_ids']/tree" if suffix.endswith("form") else "."
+            self.assertTrue(arch.xpath(root + "/field[@name='name']/following-sibling::field[1][@name='expression']"),
+                            suffix)
+
     def test_stored_line_facets_follow_application(self):
         manager = self._manager()
         wallet = self._wallet(self._currency({"name": "partner_id.name"}), cyclos_id="77")

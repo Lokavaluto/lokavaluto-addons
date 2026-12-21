@@ -28,6 +28,12 @@ class TestCyclosImport(CyclosUserFieldsCase):
         self.assertFalse(preview.line_ids or preview.entry_ids.odoo_writes or preview.can_apply)
         self.assertEqual(wallet.partner_id.city, "x ")
 
+    def test_import_expressions_are_plain_destination_paths(self):
+        wallet = self._wallet(self._currency({"city": "=partner_id.city", "username": "cyclos_login"}))
+        plan, _fake = self._plan(wallet, {"customValues": {"city": "Lyon"}, "username": "new-login"})
+        self.assertEqual({line.name: line.expression for line in plan.line_ids},
+                         {"city": "partner_id.city", "username": "cyclos_login"})
+
     def test_address_import_preserves_stored_coordinates(self):
         wallet = self._city_wallet()
         contact = wallet.partner_id

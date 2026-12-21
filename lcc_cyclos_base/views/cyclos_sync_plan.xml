@@ -9,6 +9,7 @@
                 decoration-danger="action == 'empty'" decoration-muted="action == 'keep'">
                 <field name="holder_id" />
                 <field name="name" />
+                <field name="expression" />
                 <field name="cyclos_value" />
                 <field name="odoo_value" />
                 <field name="action" />
@@ -39,6 +40,7 @@
                         </group>
                     </group>
                     <group>
+                        <field name="expression" />
                         <field name="cyclos_value" />
                         <field name="odoo_value" />
                     </group>
@@ -53,6 +55,7 @@
         <field name="arch" type="xml">
             <search string="Search field changes">
                 <field name="name" />
+                <field name="expression" />
                 <field name="action" />
                 <field name="holder_id" />
                 <field name="group_id" />
@@ -145,6 +148,7 @@
                                 <tree create="0" edit="0" delete="0"
                                     decoration-danger="action == 'empty'" decoration-muted="action == 'keep'">
                                     <field name="name" />
+                                    <field name="expression" />
                                     <field name="cyclos_value" />
                                     <field name="odoo_value" />
                                     <field name="action" />
@@ -272,6 +276,7 @@
                                 <tree create="0" edit="0" delete="0" decoration-danger="action == 'empty'" decoration-muted="action == 'keep'">
                                     <field name="holder_id" />
                                     <field name="name" />
+                                    <field name="expression" />
                                     <field name="cyclos_value" />
                                     <field name="odoo_value" />
                                     <field name="action" />
@@ -388,6 +393,7 @@
                                     decoration-danger="action == 'empty'" decoration-muted="action == 'keep'">
                                     <field name="holder_id" />
                                     <field name="name" />
+                                    <field name="expression" />
                                     <field name="cyclos_value" />
                                     <field name="odoo_value" />
                                     <field name="action" />

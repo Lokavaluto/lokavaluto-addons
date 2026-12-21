@@ -1051,12 +1051,22 @@ class CyclosUserSyncPreviewWallet(models.TransientModel):
                 )._cyclos_import_selection()
                 lines, vals["odoo_writes"], unavailable = wallet._cyclos_prepare_import(chosen, plan.never_empty)
                 sources = {}
+                expressions = {
+                    mapping.name: f"partner_id.{name}" if role == "contact" else name
+                    for mapping, (role, name) in chosen
+                }
                 vals["import_notes"] = self.plan_id._format_import_notes(skipped + unavailable)
                 planned_requests = []
             else:
                 values, sources = self._values_and_sources(wallet)
                 vals["values_snapshot"] = dump_cyclos_values(values)
                 lines, planned_requests, enabled_fields = wallet._cyclos_prepare_user_fields(values, sources)
+                expressions = {
+                    mapping.name: mapping.value
+                    for source in set(sources.values())
+                    for mapping in source.mapping_id._cyclos_user_lines(group)
+                    if sources.get(mapping.name) == source
+                }
                 vals["address_enabled_fields"] = enabled_fields
         except (AccessError, DatabaseError):
             raise
@@ -1064,8 +1074,9 @@ class CyclosUserSyncPreviewWallet(models.TransientModel):
             self._record_error(error, self._error_state(error, user_request=True), vals)
             return isinstance(error, UNREACHABLE)
         for line in lines:
+            name = line["name"]
             line_commands.append(fields.Command.create(dict(
-                line, source_plan_id=sources.get(line["name"], plan).id,
+                line, source_plan_id=sources.get(name, plan).id, expression=expressions.get(name, False),
             )))
         stored = [
             dict(method=r["method"], entrypoint=r["entrypoint"], body=json.dumps(r["data"]))
@@ -1085,7 +1096,7 @@ class CyclosUserSyncPreviewWallet(models.TransientModel):
             "read_started_at", "automatic", "import_notes",
         )}
         lines = [fields.Command.create({
-            "name": line.name, "action": line.action,
+            "name": line.name, "expression": line.expression, "action": line.action,
             "source_plan_id": line.source_plan_id.id, "odoo_value": line.odoo_value,
             "cyclos_value": line.cyclos_value,
         }) for line in self.line_ids]
@@ -1531,6 +1542,10 @@ class CyclosSyncField(models.AbstractModel):
     source_plan_id = fields.Many2one("cyclos.user.sync", ondelete="set null",
                                      help="Plan whose mapping supplied this field's value.")
     name = fields.Char("Cyclos field", required=True, help="Cyclos field compared on this line.")
+    expression = fields.Char(
+        "Odoo expression",
+        help="Mapping expression used for export or Odoo field targeted for import when this attempt was built.",
+    )
     cyclos_value = fields.Text("Cyclos value", help="Value read from Cyclos when this attempt was built.")
     odoo_value = fields.Text("Odoo value", help="Value read or calculated in Odoo when this attempt was built.")
     action = fields.Selection(
@@ -1540,7 +1555,7 @@ class CyclosSyncField(models.AbstractModel):
         required=True,
         help="What the plan proposes for the value in the receiving system: fill, replace, empty or keep it.",
     )
-    _workflow_defaults = dict(cyclos_value=False, odoo_value=False)
+    _workflow_defaults = dict(expression=False, cyclos_value=False, odoo_value=False)
 
 
 class CyclosUserSyncLine(models.Model):

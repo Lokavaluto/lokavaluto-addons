@@ -2244,6 +2244,18 @@ msgid "Fields compared for this wallet, with the original values and the planned
 msgstr ""
 
 #. module: lcc_cyclos_base
+#: model:ir.model.fields,field_description:lcc_cyclos_base.field_cyclos_user_sync_line__expression
+#: model:ir.model.fields,field_description:lcc_cyclos_base.field_cyclos_user_sync_preview_line__expression
+msgid "Odoo expression"
+msgstr ""
+
+#. module: lcc_cyclos_base
+#: model:ir.model.fields,help:lcc_cyclos_base.field_cyclos_user_sync_line__expression
+#: model:ir.model.fields,help:lcc_cyclos_base.field_cyclos_user_sync_preview_line__expression
+msgid "Mapping expression used for export or Odoo field targeted for import when this attempt was built."
+msgstr ""
+
+#. module: lcc_cyclos_base
 #: model:ir.model.fields,help:lcc_cyclos_base.field_cyclos_user_sync_line__name
 #: model:ir.model.fields,help:lcc_cyclos_base.field_cyclos_user_sync_preview_line__name
 msgid "Cyclos field compared on this line."

@@ -273,7 +273,11 @@ write checks without opening a screen; their temporary rows are discarded.
 For exports, each preview stores the wallet's computed
 values, the exact ordered write requests, and one line per changed mapped
 field, with the old Cyclos value, the Odoo value, and the action (fill,
-replace, empty or keep).
+replace, empty or keep). **Odoo expression** records the mapping expression
+that supplied the value for this wallet’s group, including the winning plan’s
+expression when automatic plans overlap. It stays as built even if the mapping
+changes later. An unmapped field cleared by Cyclos has no expression. You can
+search **Field changes** by expression.
 
 Unchanged values need no write. Applying a built entry
 sends its stored requests unchanged. After Cyclos accepts the last write,
@@ -443,7 +447,8 @@ created or deleted.
 Imports use the same mapping table as exports. A line can be reversed if
 its value is a plain writable, stored scalar field of the wallet or its own
 contact, for example `cyclos_login` or `partner_id.firstname`. A leading `=`
-is accepted for a plain path.
+is accepted for a plain path. On import lines, **Odoo expression** shows the
+destination path, such as `partner_id.city`, without the leading `=`.
 Computed fields are never imported, even if
 Odoo provides an inverse. Only `cyclos_login` can be imported on the wallet;
 structural, signup, and access-restricted contact fields are excluded. Odoo

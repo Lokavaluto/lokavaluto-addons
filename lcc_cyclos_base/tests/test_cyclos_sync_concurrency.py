@@ -253,6 +253,8 @@ class TestCyclosSyncConcurrency(CyclosUserFieldsCase):
             self.assertEqual((entry.plan_id, entry.state, entry.automatic, entry.accepted_count), (owner, "applied", True, 1))
             self.assertEqual({line.name: line.source_plan_id for line in entry.line_ids},
                              {"name": second, "city": first, "other": second})
+            self.assertEqual({line.name: line.expression for line in entry.line_ids},
+                             {"name": '"Winner"', "city": '"Nantes"', "other": '"Second field"'})
             self._assert_wallet(wallet, merged, merged, due=False)
 
     def test_manual_apply_refused_inside_pass_then_reconciled_by_running_plan(self):

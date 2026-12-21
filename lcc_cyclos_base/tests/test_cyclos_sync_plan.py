@@ -16,6 +16,35 @@ PLAN_LOGGER = "odoo.addons.lcc_cyclos_base.models.cyclos_sync_plan"
 class TestCyclosSyncPlan(CyclosUserFieldsCase):
     """Stored previews, replay, and automatic retries of Cyclos plans."""
 
+    def test_manual_export_keeps_original_expressions(self):
+        expressions = {
+            "city": "=partner_id.city",
+            "address.location.latitude": '"47.2"',
+            "address.location.longitude": '"-1.5"',
+        }
+        currency = self._currency(expressions)
+        wallet = self._wallet(currency, cyclos_id="77")
+        with patch(REQUEST_PATH, side_effect=self._remote()):
+            entry = self._preview_wallet(wallet)
+        self.assertEqual(entry.state, "ready", entry.error)
+        currency.cyclos_user_mapping_id.line_ids.filtered(lambda line: line.name == "city").value = '"New"'
+        self.env.invalidate_all()
+        self.assertEqual({line.name: line.expression for line in entry.line_ids}, expressions)
+
+    def test_export_expression_uses_group_override(self):
+        currency = self._currency({"city": '"Default"'})
+        group = currency._cyclos_group(PROFESSIONAL)
+        currency.cyclos_user_mapping_id.write({"line_ids": [(0, 0, {
+            "name": "city", "value": "partner_id.city", "group_ids": [(6, 0, group.ids)],
+        })]})
+        wallet = self._wallet(currency, cyclos_id="77")
+        fake = self._remote()
+        fake.groups["77"] = PROFESSIONAL
+        with patch(REQUEST_PATH, side_effect=fake):
+            entry = self._preview_wallet(wallet)
+        self.assertEqual(entry.line_ids.odoo_value, "Nantes")
+        self.assertEqual(entry.line_ids.expression, "partner_id.city")
+
     def test_export_ignores_surrounding_whitespace(self):
         wallet = self._wallet(self._currency({"city": "partner_id.city"}), cyclos_id="77", city="x ")
         fake = self._remote({**CYCLOS_USER, "customValues": {"city": "x"}})
@@ -450,6 +479,7 @@ class TestCyclosSyncPlan(CyclosUserFieldsCase):
             entry = self._open_preview(plan).entry_ids
         line = entry.line_ids.filtered(lambda line: line.name == "address.region")
         self.assertEqual((line.action, line.cyclos_value), ("empty", "IDF"))
+        self.assertFalse(line.expression)
         self.assertEqual(entry.requests[0]["entrypoint"], "/addresses/5")
 
     def test_no_address_update_does_not_strip_disabled_fields(self):
