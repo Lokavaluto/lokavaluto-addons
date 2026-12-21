@@ -1,3 +1,5 @@
+from pathlib import Path
+from runpy import run_path
 from unittest.mock import patch
 
 import requests
@@ -75,6 +77,27 @@ class TestCyclosSyncErrors(CyclosUserFieldsCase):
         self.assertEqual(wallet.cyclos_user_values_sent, entry.values_snapshot)
         self.assertFalse(wallet.cyclos_user_sync_needed or wallet.cyclos_user_sync_error)
         self.assertFalse(wallet.activity_ids)
+
+    def test_migration_unlinks_only_referenced_uncertain_todos_silently(self):
+        path = Path(__file__).resolve().parents[1] / "migrations/16.0.1.17.0/post-migrate.py"
+        migrate = run_path(str(path))["migrate"]
+        wallet = self._wallet(self._currency())
+        self.assertNotIn("cyclos_uncertain_activity_id", wallet._fields)
+        migrate(self.cr, "16.0.1.16.0")
+        todo = wallet.activity_schedule("mail.mail_activity_data_todo", summary="Check uncertain Cyclos send")
+        keep = wallet.activity_schedule("mail.mail_activity_data_todo", summary=todo.summary)
+        self.env.flush_all()
+        self.cr.execute("ALTER TABLE res_partner_backend ADD COLUMN IF NOT EXISTS cyclos_uncertain_activity_id integer")
+        self.cr.execute("UPDATE res_partner_backend SET cyclos_uncertain_activity_id = %s WHERE id = %s",
+                        (todo.id, wallet.id))
+        messages = wallet.message_ids
+        with patch.object(type(wallet), "message_post") as post:
+            migrate(self.cr, "16.0.1.16.0")
+            post.assert_not_called()
+        self.env.invalidate_all()
+        self.assertFalse(todo.exists())
+        self.assertTrue(keep.exists())
+        self.assertEqual(wallet.message_ids, messages)
 
     def test_missing_user_group_read_is_reported_once_and_not_retried(self):
         plan, wallet, fake = self._running()

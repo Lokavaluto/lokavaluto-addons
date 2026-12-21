@@ -246,6 +246,8 @@ write access to that wallet; otherwise it requires currency write access.
 Administrators can enable **Automatic** for exports. On a saved plan, they
 can use **Copy mapping** to assign an independent copy of the mapping and
 its lines to this plan without changing the currency default or other plans.
+Version 16.0.1.19.0 gives previously unnamed plans their old `Plan #<id>`
+display label as a name.
 
 Open saved plans from **Digital currencies → Configuration → Cyclos
 synchronization plans**, or with the **Plans** button of the currency's
@@ -347,7 +349,11 @@ accepts a write, the preview stays ready. A new Apply still checks Cyclos
 versions and address preconditions.
 
 Applied entries with writes and partial, mismatched or uncertain attempts retain their
-requests, snapshots and lines.
+requests, snapshots and lines. Version 16.0.1.18.0 keeps plan definitions,
+removes the old plan states, discards pending, ready, queued, stale and
+no-write applied entries with their lines, and marks interrupted sends
+uncertain. The upgrade sends nothing to Cyclos. Open a new preview to resume
+work that had not been sent.
 
 Cyclos silently ignores a field
 its permissions do not let Odoo's account set, so Odoo refuses to send
@@ -436,7 +442,14 @@ fields of existing wallets as sent: the update itself sends nothing.
 
 Version 16.0.1.14.0 moves existing lines to a mapping named after each
 currency and elects it. Empty tables get the default lines above. Upgrades
-from before 16.0.1.8.0 also add defaults for fields not already mapped.
+from before 16.0.1.8.0 also add defaults for fields not already mapped. When upgrading to the
+current version, changed computed values may be marked to send, but no
+automatic sending runs until a plan is enabled. Version 16.0.1.15.0 moves
+the old currency settings to one export plan per Cyclos currency, preserving
+whether automatic sending was enabled. Existing plans retain their entries
+and become drafts scoped to their original wallets. Migration recomputes
+desired values without contacting Cyclos or changing accepted values,
+refusals, or synchronization errors.
 On a Cyclos instance whose address configuration does not use
 ``addressLine2``, Odoo refuses to send the members' fields until the
 ``address.addressLine2`` line is removed.
@@ -483,7 +496,8 @@ plans. Administrators can see all plans. When automatic export is turned
 back on, a value that already matches Cyclos is not exported.
 
 The queue holds a separate database transaction open across its work commits
-to prevent overlapping runs.
+to prevent overlapping runs. Version 16.0.1.17.0 removes open To Dos linked
+to uncertain Cyclos sends without posting completion messages or notifying users.
 An address update whose enabled fields have changed since preview is not sent;
 Odoo checks again before the address PUT if a user PUT came first.
 

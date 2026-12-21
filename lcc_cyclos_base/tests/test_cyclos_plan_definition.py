@@ -1,4 +1,7 @@
+import importlib.util
 import json
+from pathlib import Path
+from runpy import run_path
 from unittest.mock import patch
 
 from odoo.exceptions import AccessError, ValidationError
@@ -149,3 +152,55 @@ class TestCyclosPlanDefinition(CyclosUserFieldsCase):
             self.assertEqual([url.split("/users/")[1] for method, url, _ in fake.calls if method == "put"],
                              [wallets[0].cyclos_id, wallets[1].cyclos_id])
             first.automatic = second.automatic = False
+
+    def test_migration_preserves_wallet_bookkeeping_and_attempts(self):
+        currency = self._currency({"name": "partner_id.name"})
+        wallet = self._wallet(currency)
+        wallet.write({"cyclos_user_values_sent": '{"name": "Previous"}',
+                      "cyclos_user_values_refused": '{"name": "Refused"}',
+                      "cyclos_user_sync_error": "Remember this"})
+        old = self._definition(currency)
+        self.env["cyclos.user.sync.entry"]._workflow().create({
+            "plan_id": old.id, "wallet_id": wallet.id, "state": "applied", "accepted_count": 1,
+        })
+        old.entry_ids._workflow().line_ids = [(0, 0, {"name": "name", "action": "replace"})]
+        self.env.flush_all()
+        for field, column_type in (("domain", "varchar"), ("auto", "boolean"), ("never_empty", "boolean")):
+            self.cr.execute(f"ALTER TABLE res_alt_currency ADD COLUMN IF NOT EXISTS cyclos_user_sync_{field} {column_type}")
+        self.cr.execute("ALTER TABLE cyclos_user_sync ADD COLUMN IF NOT EXISTS origin varchar")
+        self.cr.execute("ALTER TABLE cyclos_user_sync ADD COLUMN IF NOT EXISTS state varchar")
+        self.cr.execute("UPDATE cyclos_user_sync SET origin = 'automatic' WHERE id = %s", (old.id,))
+        self.cr.execute("""UPDATE res_alt_currency SET cyclos_user_sync_domain = '[]',
+                         cyclos_user_sync_auto = true, cyclos_user_sync_never_empty = false WHERE id = %s""",
+                        (currency.id,))
+        directory = Path(__file__).resolve().parents[1] / "migrations" / "16.0.1.15.0"
+        with patch(REQUEST_PATH) as http:
+            for phase in ("pre", "post"):
+                spec = importlib.util.spec_from_file_location(f"plan_{phase}", directory / f"{phase}-migrate.py")
+                module = importlib.util.module_from_spec(spec)
+                spec.loader.exec_module(module)
+                module.migrate(self.cr, "16.0.1.14.0")
+        http.assert_not_called()
+        running = (currency.cyclos_sync_plan_ids - old).ensure_one()
+        self.assertEqual((running.name, running.automatic, running.never_empty, running.drain, running.wallet_limit),
+                         (currency.name, True, False, True, 50))
+        self.assertEqual((old.automatic, old.wallet_domain, old.entry_ids.automatic, old.line_ids.source_plan_id),
+                         (False, repr([("id", "in", [wallet.id])]), True, old))
+        self.assertEqual(json.loads(wallet.cyclos_user_values), {"name": "Holder"})
+        self.assertEqual((wallet.cyclos_user_values_sent, wallet.cyclos_user_values_refused,
+                          wallet.cyclos_user_sync_error),
+                         ('{"name": "Previous"}', '{"name": "Refused"}', "Remember this"))
+
+    def test_migrations_accept_plans_that_never_had_a_state(self):
+        plan = self._definition(self._currency())
+        self.env["cyclos.user.sync.entry"]._workflow().create({"plan_id": plan.id, "state": "applied"})
+        self.env.flush_all()
+        self.cr.execute("SELECT 1 FROM information_schema.columns "
+                        "WHERE table_name = 'cyclos_user_sync' AND column_name = 'state'")
+        self.assertFalse(self.cr.fetchone())
+        migrations = Path(__file__).resolve().parents[1] / "migrations"
+        for version in ("16.0.1.15.0", "16.0.1.16.0"):
+            with self.subTest(version=version), self.cr.savepoint():
+                run_path(str(migrations / version / "post-migrate.py"))["migrate"](self.cr, "16.0.1.12.0")
+        self.env.invalidate_all()
+        self.assertEqual(plan.entry_ids.state, "applied")

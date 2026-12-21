@@ -210,8 +210,9 @@ class CyclosUserSync(models.Model):
             definitions.append(values)
         model = self._workflow().with_context(mail_create_nosubscribe=True)
         plans = super(CyclosUserSync, model).create(definitions).with_env(self.env)
-        for plan in plans:
-            plan._message_subscribe(partner_ids=plan.create_uid.partner_id.ids)
+        if not (internal and self.env.context.get("cyclos_sync_migration")):
+            for plan in plans:
+                plan._message_subscribe(partner_ids=plan.create_uid.partner_id.ids)
         plans.filtered("automatic").currency_id._cyclos_mapping_changed()
         return plans
 

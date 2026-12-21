@@ -1,4 +1,6 @@
 import json
+from pathlib import Path
+from runpy import run_path
 from unittest.mock import patch
 
 import requests
@@ -262,3 +264,27 @@ class TestCyclosPlanLifecycle(CyclosUserFieldsCase):
             self.assertEqual(action["context"]["default_currency_id"], wallet.alt_currency_id.id)
             self.assertEqual(action["context"]["default_wallet_domain"], repr([("id", "=", wallet.id)]))
             self.assertFalse(wallet.alt_currency_id.cyclos_sync_plan_ids)
+
+    def test_migration_keeps_only_outcomes(self):
+        plan = self._plan("77", name="Keep")
+        self.env.flush_all()
+        self.cr.execute("ALTER TABLE cyclos_user_sync ADD COLUMN IF NOT EXISTS state varchar")
+        for state in ("pending", "ready", "queued", "stale", "applied", "sending", "refused", "failed",
+                      "partial", "missing", "uncertain", "mismatch"):
+            self.cr.execute("INSERT INTO cyclos_user_sync_entry (plan_id, state, requests, written_count) "
+                            "VALUES (%s, %s, '[]', 0) RETURNING id", (plan.id, state))
+            self.cr.execute("INSERT INTO cyclos_user_sync_line (entry_id, name, action) VALUES (%s, 'city', 'fill')",
+                            (self.cr.fetchone()[0],))
+        self.cr.execute("INSERT INTO cyclos_user_sync_entry (plan_id, state, requests, written_count) "
+                        "VALUES (%s, 'applied', '[{}]', 0), (%s, 'applied', NULL, 1)", (plan.id, plan.id))
+        path = Path(__file__).resolve().parents[1] / "migrations/16.0.1.18.0/post-migrate.py"
+        with patch(REQUEST_PATH) as http:
+            run_path(str(path))["migrate"](self.cr, "16.0.1.17.0")
+        http.assert_not_called()
+        self.env.invalidate_all()
+        self.assertEqual(plan.name, "Keep")
+        self.assertCountEqual(plan.entry_ids.mapped("state"), ["applied", "applied", "uncertain", "uncertain",
+                              "refused", "failed", "partial", "missing", "mismatch"])
+        self.assertEqual(len(plan.entry_ids.line_ids), 7)
+        self.cr.execute("SELECT 1 FROM information_schema.columns WHERE table_name='cyclos_user_sync' AND column_name='state'")
+        self.assertFalse(self.cr.fetchone())

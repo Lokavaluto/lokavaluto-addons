@@ -296,7 +296,7 @@ class ResPartnerBackend(models.Model):
                 and any(sent.get(name) != value for name, value in values.items())
                 and values != json.loads(wallet.cyclos_user_values_refused or "{}")
             )
-        if any(
+        if not self.env.context.get("cyclos_sync_migration") and any(
             wallet.cyclos_user_sync_needed and wallet._cyclos_running_plans()
             for wallet in self
         ):

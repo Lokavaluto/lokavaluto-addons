@@ -1,4 +1,6 @@
 import json
+from pathlib import Path
+from runpy import run_path
 from unittest.mock import patch
 
 from lxml import etree
@@ -251,3 +253,14 @@ class TestCyclosPlanCreation(CyclosUserFieldsCase):
             self.assertEqual(bool(arch.xpath("//button[@name='action_copy_mapping']")), user == self.admin)
             for button in arch.xpath("//header/button"):
                 self.assertIn(["id", "=", False], json.loads(button.get("modifiers"))["invisible"])
+
+    def test_upgrade_preserves_unnamed_plan_display(self):
+        currency = self._currency()
+        old, named = self.Plan.create([{"currency_id": currency.id, "name": name} for name in ("Old", "Kept")])
+        self.env.flush_all()
+        self.cr.execute("ALTER TABLE cyclos_user_sync ALTER COLUMN name DROP NOT NULL")
+        self.cr.execute("UPDATE cyclos_user_sync SET name = NULL WHERE id = %s", (old.id,))
+        path = Path(__file__).resolve().parents[1] / "migrations/16.0.1.19.0/pre-migrate.py"
+        run_path(str(path))["migrate"](self.cr, "16.0.1.18.0")
+        self.env.invalidate_all()
+        self.assertEqual((old.name, named.name), (f"Plan #{old.id}", "Kept"))
