@@ -5,7 +5,7 @@ import requests
 from odoo.exceptions import AccessError, UserError, ValidationError
 from odoo.tests import tagged
 
-from .common import FakeCyclosUsers, PROFESSIONAL, REQUEST_PATH
+from .common import FakeCyclosUsers, PROFESSIONAL, REQUEST_PATH, cyclos_answer
 from .test_cyclos_user_fields import CyclosUserFieldsCase
 from .test_cyclos_user_fields_sync import CYCLOS_USER
 
@@ -24,11 +24,55 @@ class TestCyclosSyncPlan(CyclosUserFieldsCase):
         self.assertEqual(row.state, "unchanged", row.error)
         self.assertFalse(row.line_ids or row.requests)
 
+    def test_verify_trimmed_export_preserves_payload(self):
+        currency = self._currency({"firstname": '" Essai"', "name": '" Essai TEST STEPHAN 4 PRO"',
+                                   "address.city": '" Lyon "'})
+        wallet = self._wallet(currency, cyclos_id="77")
+        fake = self._remote()
+        fake.field_actions["firstname"] = {"edit": True}
+        with patch(REQUEST_PATH, side_effect=fake):
+            row = self._preview_wallet(wallet)
+            row.preview_id.action_apply()
+        user, = fake.sent("put", "/users/77")
+        self.assertEqual(user["customValues"]["firstname"], " Essai")
+        self.assertEqual(user["name"], " Essai TEST STEPHAN 4 PRO")
+        self.assertEqual(fake.sent("put", "/addresses/5")[0]["city"], " Lyon ")
+        self.assertEqual(fake.edit_data["77"]["customValues"]["firstname"], "Essai")
+        self.assertEqual(fake.edit_data["77"]["name"], "Essai TEST STEPHAN 4 PRO")
+        self.assertEqual(fake.address_edit["5"]["city"], "Lyon")
+        self.assertEqual(row.log_id.state, "applied", row.error)
+        self.assertFalse(wallet.cyclos_user_values_refused or wallet.cyclos_user_sync_error)
+        self.assertEqual(wallet.cyclos_user_values_sent, row.values_snapshot)
+        with patch(REQUEST_PATH, side_effect=fake):
+            again = self._open_preview(row.plan_id)
+        self.assertFalse(again.line_ids or again.entry_ids.requests)
+
     def test_export_preserves_internal_whitespace_difference(self):
         wallet = self._wallet(self._currency({"name": '" A  B "'}), cyclos_id="77")
         with patch(REQUEST_PATH, side_effect=self._remote({**CYCLOS_USER, "name": "A B"})):
             row = self._preview_wallet(wallet)
         self.assertEqual((row.line_ids.action, row.line_ids.odoo_value), ("replace", " A  B "))
+
+    def test_verify_normalized_export(self):
+        wallet = self._wallet(self._currency({"other": '"12.5"', "email": "partner_id.street"}), cyclos_id="77")
+        fake = self._remote()
+        fake.requirements["customFields"] = [{"internalName": "other", "type": "decimal"}]
+
+        def normalize(method, url, **kwargs):
+            response = fake(method, url, **kwargs)
+            if method == "put":
+                fake.edit_data["77"]["customValues"]["other"] = "12.50"
+            return response
+
+        with patch(REQUEST_PATH, side_effect=normalize):
+            entry = self._preview_wallet(wallet)
+            fake.calls.clear()
+            entry.preview_id.action_apply()
+        self.assertEqual([(m, url.split("/api")[1]) for m, url, _ in fake.calls], [
+            ("put", "/users/77"), ("get", "/users/77/data-for-edit"),
+        ])
+        self.assertEqual(entry.state, "applied", entry.error)
+        self.assertEqual(wallet.cyclos_user_values_sent, entry.values_snapshot)
 
     def _check_reverted_export(self, outcome):
         currency = self._currency({
@@ -50,6 +94,8 @@ class TestCyclosSyncPlan(CyclosUserFieldsCase):
         self.cr.flush()
         if outcome == "partial":
             fake.refuse.add("5")
+        elif outcome == "mismatch":
+            fake.ignore.add("address.addressLine2")
 
         def send(method, url, **kwargs):
             response = fake(method, url, **kwargs)
@@ -62,7 +108,9 @@ class TestCyclosSyncPlan(CyclosUserFieldsCase):
         attempt = plan.entry_ids.sorted("id")[-1]
         self.assertEqual(attempt.state, outcome, attempt.error)
         self.assertEqual(fake.edit_data["77"]["customValues"]["firstname"], "Auto")
-        self.assertTrue(wallet.cyclos_user_sync_needed)
+        self.assertEqual(wallet.cyclos_user_sync_needed, outcome != "mismatch")
+        if outcome == "mismatch":
+            self.assertEqual(wallet.cyclos_user_values_refused, attempt.values_snapshot)
         wallet.partner_id.city = False
         self.cr.flush()
         self.assertEqual(wallet.cyclos_user_values, confirmed)
@@ -71,6 +119,7 @@ class TestCyclosSyncPlan(CyclosUserFieldsCase):
 
         fake.calls.clear()
         fake.refuse.clear()
+        fake.ignore.clear()
         with patch(REQUEST_PATH, side_effect=fake):
             wallet._cron_cyclos_sync_user_fields()
         self.assertEqual([url.split("/api")[1] for _, url, _ in fake.calls[:2]],
@@ -88,6 +137,9 @@ class TestCyclosSyncPlan(CyclosUserFieldsCase):
     def test_revert_after_uncertain_export(self):
         self._check_reverted_export("uncertain")
 
+    def test_revert_after_mismatched_export(self):
+        self._check_reverted_export("mismatch")
+
     def test_interrupted_export_preserves_kept_and_unmapped_confirmations(self):
         wallet = self._wallet(self._currency({"name": '"New"', "email": '""'}), cyclos_id="77")
         wallet.cyclos_user_values_sent = json.dumps({"name": "n", "email": "e", "legacy": "old"})
@@ -101,6 +153,110 @@ class TestCyclosSyncPlan(CyclosUserFieldsCase):
         http.assert_not_called()
         self.assertEqual(log.state, "uncertain")
         self.assertEqual(json.loads(wallet.cyclos_user_values_sent), {"email": "e", "legacy": "old"})
+
+    def test_verify_ignored_custom_field(self):
+        currency = self._currency({"city": "partner_id.city", "name": "partner_id.name"})
+        wallet = self._wallet(currency, cyclos_id="77")
+        other = self._wallet(currency, cyclos_id="78", city="Paris")
+        plan = self._definition(currency, automatic=True)
+        ## Install the mapping's watched paths before simulating a later edit.
+        self.cr.flush()
+        user = {**CYCLOS_USER, "customValues": {"city": "Paris"}}
+        fake = FakeCyclosUsers(edit_data={"77": user, "78": user}, ignore={"city"})
+        sent = wallet.cyclos_user_values_sent
+        with patch(REQUEST_PATH, side_effect=fake):
+            wallet._cron_cyclos_sync_user_fields()
+        entry = plan.entry_ids.filtered(lambda e: e.wallet_id == wallet)
+        self.assertEqual(entry.accepted_count, 1)
+        self.assertEqual(entry.state, "mismatch", entry.error)
+        for text in ("city", "Nantes", "Paris"):
+            self.assertIn(text, entry.error)
+        self.assertNotIn("Holder", entry.error)
+        self.assertEqual(wallet.cyclos_user_values_refused, entry.values_snapshot)
+        self.assertEqual(wallet.cyclos_user_sync_error, entry.error)
+        self.assertEqual(wallet.cyclos_user_values_sent, sent)
+        self.assertFalse(wallet.activity_ids)
+        self.assertIn(wallet, wallet.search(plan.action_blocked_wallets()["domain"]))
+        self.assertEqual(plan.mismatch_count, 1)
+        self.assertTrue(any("Written but not matching" in m.body for m in plan.message_ids))
+        self.assertEqual(plan.entry_ids.filtered(lambda e: e.wallet_id == other).state, "applied")
+        self.assertTrue(plan.automatic)
+        fake.ignore.clear()
+        with patch(REQUEST_PATH, side_effect=fake) as http:
+            wallet._cron_cyclos_sync_user_fields()
+            http.assert_not_called()
+            wallet.partner_id.city = "Lyon"
+            self.cr.flush()
+            self.assertTrue(wallet.cyclos_user_sync_needed)
+            wallet._cron_cyclos_sync_user_fields()
+        self.assertEqual([u["customValues"]["city"] for u in fake.sent("put", "/users/77")], ["Nantes", "Lyon"])
+        self.assertFalse(wallet.cyclos_user_values_refused)
+        self.assertEqual(wallet.cyclos_user_values_sent, wallet.cyclos_user_values)
+
+    def test_verify_address_update(self):
+        currency = self._currency({"address.city": '"Lyon"', "address.zip": "partner_id.street"})
+        self._wallet(currency, cyclos_id="77")
+        fake = self._remote()
+        fake.address_configuration = {**fake.address_configuration, "requiredFields": ["city"]}
+        fake.ignore.update({"address.city", "address.zip"})
+        with patch(REQUEST_PATH, side_effect=fake):
+            plan = self._definition(currency, never_empty=False)
+            self._open_preview(plan).action_apply()
+        entry = plan.entry_ids
+        self.assertEqual(entry.accepted_count, 1)
+        self.assertEqual(entry.state, "mismatch", entry.error)
+        for text in ("address.city", "Lyon", "Paris", "address.zip", "75000"):
+            self.assertIn(text, entry.error)
+        self.assertEqual([url.split("/api")[1] for _, url, _ in fake.calls[-3:]], [
+            "/addresses/5", "/users/77/data-for-edit", "/addresses/5/data-for-edit",
+        ])
+
+    def test_verify_created_address(self):
+        currency = self._currency({"address.city": '"Lyon"', "address.zip": '"69001"',
+                                   "address.addressLine1": '"1 rue Pasteur"'})
+        wallet = self._wallet(currency, cyclos_id="77")
+        fake = FakeCyclosUsers(edit_data={"77": CYCLOS_USER})
+        with patch(REQUEST_PATH, side_effect=fake):
+            entry = self._preview_wallet(wallet)
+            entry.preview_id.action_apply()
+        self.assertEqual(entry.state, "applied", entry.error)
+        self.assertEqual([url.split("/api")[1] for _, url, _ in fake.calls[-4:]], [
+            "/77/addresses", "/users/77/data-for-edit", "/77/addresses/list-data", "/addresses/999/data-for-edit",
+        ])
+
+    def test_verify_read_failure(self):
+        currency = self._currency({"name": '"New"'})
+        for uid, unreachable in (("77", True), ("78", False)):
+            wallet = self._wallet(currency, cyclos_id=uid)
+            fake = FakeCyclosUsers(edit_data={uid: CYCLOS_USER})
+
+            def fail_after_write(method, url, **kwargs):
+                if method == "get":
+                    if unreachable:
+                        raise requests.ConnectionError("Cannot verify")
+                    return cyclos_answer(url, 404, {"code": "notFound"})
+                return fake(method, url, **kwargs)
+
+            with patch(REQUEST_PATH, side_effect=fake):
+                entry = self._preview_wallet(wallet)
+            with patch(REQUEST_PATH, side_effect=fail_after_write):
+                entry.preview_id.action_apply()
+            self.assertEqual(entry.accepted_count, 1)
+            self.assertEqual(entry.state, "uncertain", entry.error)
+            self.assertFalse(wallet.activity_ids)
+            self.assertNotEqual(wallet.cyclos_user_values_sent, entry.values_snapshot)
+
+    def test_verify_no_requests(self):
+        wallet = self._wallet(self._currency({"email": "partner_id.street"}), cyclos_id="77")
+        with patch(REQUEST_PATH, side_effect=self._remote()):
+            entry = self._preview_wallet(wallet)
+        self.assertFalse(entry.requests)
+        with patch(REQUEST_PATH) as http:
+            with self.assertRaises(UserError):
+                entry.preview_id.action_apply()
+        http.assert_not_called()
+        self.assertEqual(entry.state, "unchanged")
+        self.assertFalse(entry.log_id)
 
     def test_decimal_format_does_not_trigger_export(self):
         wallet = self._wallet(self._currency({"other": '"12.5"'}), cyclos_id="77")
@@ -203,7 +359,7 @@ class TestCyclosSyncPlan(CyclosUserFieldsCase):
         fake.calls.clear()
         with patch(REQUEST_PATH, side_effect=fake):
             wallet._cron_cyclos_sync_user_fields()
-        self.assertEqual([method for method, _, _ in fake.calls], ["get", "get", "put"])
+        self.assertEqual([method for method, _, _ in fake.calls], ["get", "get", "put", "get"])
         self.assertEqual(fake.sent("put", "/users/77")[0]["version"], 3)
         self.assertEqual((entries.plan_id.entry_ids - entries).state, "applied")
         self.assertEqual((entries.state, entries.requests), ("uncertain", original))

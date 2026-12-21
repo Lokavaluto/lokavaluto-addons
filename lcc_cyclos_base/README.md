@@ -172,8 +172,8 @@ has been removed.
 Retention covers the journal, not temporary previews. Cleanup keeps sends in
 progress and the latest export evidence used for automatic retries. It preserves unresolved
 partial sends and the evidence used to skip missing users. The line limit
-does not remove uncertain attempts or entries with accepted writes. These can
-expire by age once no other rule protects them.
+does not remove uncertain attempts or entries with accepted writes, including
+mismatches. These can expire by age once no other rule protects them.
 An uncertain attempt does not require keeping a later successful export.
 Undo data can only expire by age,
 not because the journal reached its line limit. In particular, protected
@@ -198,7 +198,7 @@ the journal. Open an attempt to review the old values, field comparisons and
 requests. To try again, choose **Preview**, review the fresh comparison, then
 choose **Apply**. Odoo never resends requests from the journal.
 On a running plan, **Blocked wallets** lists missing users and wallets with
-unchanged refused values. An uncertain outcome does not block
+unchanged refused or mismatched values. An uncertain outcome does not block
 the wallet. Use **Suspend automatic export** to stop the plan.
 
 | Failure | Entry state | Automatic retry and recovery |
@@ -207,7 +207,8 @@ the wallet. Use **Suspend automatic export** to stop the plan.
 | Apply fails before any write is accepted | **Failed** | Check the attempt and Odoo log. Automatic sending can retry later. Database errors abort the pass. |
 | Cyclos reports that the user is missing (404) | **Missing in Cyclos** | Automatic sending skips the same user on the same connection. Check the linked Cyclos user, then verify with a fresh manual export. |
 | An error or refusal stops an export after some writes were accepted | **Partially applied** | Automatic sending builds a fresh comparison on a later pass, rather than replaying accepted writes. Check the stored changes. |
-| A write gets no response, or sending is interrupted | **Outcome uncertain** | Odoo keeps the attempt without recording the values as sent or creating a To Do. The next automatic pass reads Cyclos again after fresh work and sends only remaining changes. |
+| Cyclos accepts the writes but returns different values | **Written but not matching** (`mismatch`) | The error lists each differing field with the values sent and read back. Check the data and permissions. Automatic sending waits for changed values on this wallet only. |
+| A write gets no response, sending is interrupted, or the verification read fails | **Outcome uncertain** | Odoo keeps the attempt without recording the values as sent or creating a To Do. The next automatic pass reads Cyclos again after fresh work and sends only remaining changes. |
 
 **Changed since the preview** is a preview status, not a journal outcome.
 Odoo skips the wallet without writing or logging it. A failed preview read
@@ -275,10 +276,14 @@ field, with the old Cyclos value, the Odoo value, and the action (fill,
 replace, empty or keep).
 
 Unchanged values need no write. Applying a built entry
-sends its stored requests unchanged. Export and import previews
+sends its stored requests unchanged. After Cyclos accepts the last write,
+Odoo reads the user again and, if written, the updated address or the new
+default address. It compares each field filled, replaced or emptied using
+the same rules as Preview. Export and import previews and export verification
 ignore leading and trailing whitespace when comparing text because Cyclos
 trims it on save. Internal spacing still matters. When a value changes, Odoo
-sends the original text. Single-wallet Apply takes the same
+sends the original text. Only a match records the values as sent. Entries
+without writes need no verification read. Single-wallet Apply takes the same
 database lock as the scheduled action and refuses immediately if a pass is
 already running. Multi-wallet Apply is queued in batches. Applied entries retain the old
 values for undo.
@@ -294,11 +299,12 @@ Each plan chooses its own mapping and settings:
   that field's never-empty rule. A wallet without a running plan has no
   automatic values to send. Odoo compares only the desired keys with the
   last confirmed values and preserves other confirmed keys after successful sends.
-  After a partial or uncertain export, Cyclos may have stored
+  After a partial, uncertain or mismatched export, Cyclos may have stored
   some changes. Odoo forgets the previous confirmation for each field it
   tried to fill, replace or empty. Kept and unrelated fields stay confirmed.
   The next automatic pass checks Cyclos even if the Odoo values have returned
-  to their earlier values.
+  to their earlier values. After a mismatch, Odoo waits for the values to
+  change before checking again.
 - **Wallets processed per pass** limits scheduled preview and export work to
   50 wallets per plan by default. Only one automatic plan processes any given
   wallet in a pass. **Run again
@@ -329,7 +335,7 @@ cannot commit the caller's transaction: if the worker dies after Cyclos
 accepts a write, the preview stays ready. A new Apply still checks Cyclos
 versions and address preconditions.
 
-Applied entries with writes and partial or uncertain attempts retain their
+Applied entries with writes and partial, mismatched or uncertain attempts retain their
 requests, snapshots and lines.
 
 Cyclos silently ignores a field

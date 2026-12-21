@@ -1330,6 +1330,36 @@ msgid "Applied"
 msgstr "Appliquée"
 
 #. module: lcc_cyclos_base
+#: model:ir.model.fields.selection,name:lcc_cyclos_base.selection__cyclos_user_sync_entry__state__mismatch
+#: model:ir.model.fields.selection,name:lcc_cyclos_base.selection__cyclos_user_sync_preview_wallet__state__mismatch
+msgid "Written but not matching"
+msgstr "Écrit mais différent"
+
+#. module: lcc_cyclos_base
+#: model:ir.model.fields,field_description:lcc_cyclos_base.field_cyclos_user_sync__mismatch_count
+msgid "Mismatched entries"
+msgstr "Entrées écrites mais différentes"
+
+#. module: lcc_cyclos_base
+#: model:ir.model.fields,help:lcc_cyclos_base.field_cyclos_user_sync__mismatch_count
+msgid "Number of exports where Cyclos accepted the writes but returned different values."
+msgstr "Nombre d’exports pour lesquels Cyclos a accepté les écritures mais renvoyé des valeurs différentes."
+
+#. module: lcc_cyclos_base
+#. odoo-python
+#: code:addons/lcc_cyclos_base/models/cyclos_sync_plan.py:0
+#, python-format
+msgid "%(name)s: sent %(odoo_value)r, read %(cyclos_value)r"
+msgstr "%(name)s : valeur envoyée %(odoo_value)r, valeur relue %(cyclos_value)r"
+
+#. module: lcc_cyclos_base
+#. odoo-python
+#: code:addons/lcc_cyclos_base/models/cyclos_sync_plan.py:0
+#, python-format
+msgid "Could not verify the values written to Cyclos: %s"
+msgstr "Impossible de vérifier les valeurs écrites dans Cyclos : %s"
+
+#. module: lcc_cyclos_base
 #: model:ir.model.fields.selection,name:lcc_cyclos_base.selection__cyclos_user_sync_entry__state__refused
 #: model:ir.model.fields.selection,name:lcc_cyclos_base.selection__cyclos_user_sync_preview_wallet__state__refused
 #: model:ir.model.fields,field_description:lcc_cyclos_base.field_cyclos_user_sync_preview__refused_count
@@ -2008,8 +2038,8 @@ msgstr "Nombre de tentatives pour lesquelles Cyclos a accepté certaines écritu
 
 #. module: lcc_cyclos_base
 #: model:ir.model.fields,help:lcc_cyclos_base.field_cyclos_user_sync__uncertain_count
-msgid "Number of attempts for which Odoo cannot tell whether Cyclos accepted a write."
-msgstr "Nombre de tentatives pour lesquelles Odoo ne sait pas si Cyclos a accepté une écriture."
+msgid "Number of attempts for which Odoo could not verify the outcome of a write."
+msgstr "Nombre de tentatives pour lesquelles Odoo n’a pas pu vérifier le résultat d’une écriture."
 
 #. module: lcc_cyclos_base
 #: model:ir.model.fields,help:lcc_cyclos_base.field_cyclos_user_sync_entry__plan_id
@@ -2043,8 +2073,8 @@ msgstr "Groupe d’utilisateurs Cyclos qui détermine les lignes de correspondan
 #. module: lcc_cyclos_base
 #: model:ir.model.fields,help:lcc_cyclos_base.field_cyclos_user_sync_entry__state
 #: model:ir.model.fields,help:lcc_cyclos_base.field_cyclos_user_sync_line__entry_state
-msgid "A refusal is not retried automatically until the values change. Failed, partial and uncertain automatic attempts are compared again on a later pass. A missing user is not retried. Manual plans never retry on their own."
-msgstr "Après un refus, Odoo ne réessaie pas automatiquement tant que les valeurs ne changent pas. Après une tentative automatique en échec, partielle ou au résultat incertain, Odoo compare de nouveau les valeurs lors d’un passage ultérieur. Un utilisateur introuvable n’est pas réessayé. Les plans manuels ne sont jamais réessayés seuls."
+msgid "A refusal or mismatch is not retried automatically until the values change. Failed, partial and uncertain automatic attempts are compared again on a later pass. A missing user is not retried. Manual plans never retry on their own."
+msgstr "Après un refus ou un écart à la relecture, Odoo ne réessaie pas automatiquement tant que les valeurs ne changent pas. Après une tentative automatique en échec, partielle ou au résultat incertain, Odoo compare de nouveau les valeurs lors d’un passage ultérieur. Un utilisateur introuvable n’est pas réessayé. Les plans manuels ne sont jamais réessayés seuls."
 
 #. module: lcc_cyclos_base
 #: model:ir.model.fields.selection,name:lcc_cyclos_base.selection__cyclos_user_sync_entry__state__missing

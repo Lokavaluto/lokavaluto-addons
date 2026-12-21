@@ -1321,6 +1321,36 @@ msgid "Applied"
 msgstr ""
 
 #. module: lcc_cyclos_base
+#: model:ir.model.fields.selection,name:lcc_cyclos_base.selection__cyclos_user_sync_entry__state__mismatch
+#: model:ir.model.fields.selection,name:lcc_cyclos_base.selection__cyclos_user_sync_preview_wallet__state__mismatch
+msgid "Written but not matching"
+msgstr ""
+
+#. module: lcc_cyclos_base
+#: model:ir.model.fields,field_description:lcc_cyclos_base.field_cyclos_user_sync__mismatch_count
+msgid "Mismatched entries"
+msgstr ""
+
+#. module: lcc_cyclos_base
+#: model:ir.model.fields,help:lcc_cyclos_base.field_cyclos_user_sync__mismatch_count
+msgid "Number of exports where Cyclos accepted the writes but returned different values."
+msgstr ""
+
+#. module: lcc_cyclos_base
+#. odoo-python
+#: code:addons/lcc_cyclos_base/models/cyclos_sync_plan.py:0
+#, python-format
+msgid "%(name)s: sent %(odoo_value)r, read %(cyclos_value)r"
+msgstr ""
+
+#. module: lcc_cyclos_base
+#. odoo-python
+#: code:addons/lcc_cyclos_base/models/cyclos_sync_plan.py:0
+#, python-format
+msgid "Could not verify the values written to Cyclos: %s"
+msgstr ""
+
+#. module: lcc_cyclos_base
 #: model:ir.model.fields.selection,name:lcc_cyclos_base.selection__cyclos_user_sync_entry__state__refused
 #: model:ir.model.fields.selection,name:lcc_cyclos_base.selection__cyclos_user_sync_preview_wallet__state__refused
 #: model:ir.model.fields,field_description:lcc_cyclos_base.field_cyclos_user_sync_preview__refused_count
@@ -1992,7 +2022,7 @@ msgstr ""
 
 #. module: lcc_cyclos_base
 #: model:ir.model.fields,help:lcc_cyclos_base.field_cyclos_user_sync__uncertain_count
-msgid "Number of attempts for which Odoo cannot tell whether Cyclos accepted a write."
+msgid "Number of attempts for which Odoo could not verify the outcome of a write."
 msgstr ""
 
 #. module: lcc_cyclos_base
@@ -2027,7 +2057,7 @@ msgstr ""
 #. module: lcc_cyclos_base
 #: model:ir.model.fields,help:lcc_cyclos_base.field_cyclos_user_sync_entry__state
 #: model:ir.model.fields,help:lcc_cyclos_base.field_cyclos_user_sync_line__entry_state
-msgid "A refusal is not retried automatically until the values change. Failed, partial and uncertain automatic attempts are compared again on a later pass. A missing user is not retried. Manual plans never retry on their own."
+msgid "A refusal or mismatch is not retried automatically until the values change. Failed, partial and uncertain automatic attempts are compared again on a later pass. A missing user is not retried. Manual plans never retry on their own."
 msgstr ""
 
 #. module: lcc_cyclos_base

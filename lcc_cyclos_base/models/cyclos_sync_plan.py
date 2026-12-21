@@ -26,7 +26,7 @@ from .cyclos_user_field import dump_cyclos_values, watched_path
 _WORKFLOW = object()
 _logger = logging.getLogger(__name__)
 FROZEN_STATES = ("partial", "uncertain", "sending")
-ATTENTION_STATES = ("refused", "failed", "partial", "uncertain", "missing")
+ATTENTION_STATES = ("refused", "mismatch", "failed", "partial", "uncertain", "missing")
 UNREACHABLE = (requests.exceptions.Timeout, requests.exceptions.ConnectionError)
 QUEUE_LOCK = 780261510241
 DEFINITION_FIELDS = frozenset({"name", "mapping_id", "wallet_domain", "never_empty",
@@ -123,12 +123,14 @@ class CyclosUserSync(models.Model):
                               help="Field comparisons from all retained attempts in this plan.")
     refused_count = fields.Integer("Refused entries", compute="_compute_summary",
                                    help="Number of attempts rejected by a validation check or by the receiving system.")
+    mismatch_count = fields.Integer("Mismatched entries", compute="_compute_summary",
+                                    help="Number of exports where Cyclos accepted the writes but returned different values.")
     failed_count = fields.Integer("Failed entries", compute="_compute_summary",
                                   help="Number of attempts that could not finish because of an error, such as a connection failure.")
     partial_count = fields.Integer("Partially applied entries", compute="_compute_summary",
                                    help="Number of attempts for which Cyclos accepted some writes before the rest stopped.")
     uncertain_count = fields.Integer("Uncertain entries", compute="_compute_summary",
-                                     help="Number of attempts for which Odoo cannot tell whether Cyclos accepted a write.")
+                                     help="Number of attempts for which Odoo could not verify the outcome of a write.")
     missing_count = fields.Integer("Missing users", compute="_compute_summary",
                                    help="Number of attempts for which Cyclos reported that the user no longer exists.")
     last_attention_signature = fields.Char(copy=False, readonly=True)
@@ -792,6 +794,7 @@ class CyclosUserSyncEntry(models.Model):
             ("sending", "Sending"),
             ("applied", "Applied"),
             ("refused", "Refused"),
+            ("mismatch", "Written but not matching"),
             ("failed", "Failed"),
             ("partial", "Partially applied"),
             ("uncertain", "Outcome uncertain"),
@@ -799,7 +802,7 @@ class CyclosUserSyncEntry(models.Model):
         ],
         required=True,
         index=True,
-        help="A refusal is not retried automatically until the values change. Failed, partial and uncertain automatic attempts are compared again on a later pass. A missing user is not retried. Manual plans never retry on their own.",
+        help="A refusal or mismatch is not retried automatically until the values change. Failed, partial and uncertain automatic attempts are compared again on a later pass. A missing user is not retried. Manual plans never retry on their own.",
     )
     accepted_count = fields.Integer("Accepted requests", help="Number of write requests Cyclos accepted for this wallet attempt.")
     sending_token = fields.Char("Current Cyclos send marker")
@@ -832,7 +835,7 @@ class CyclosUserSyncEntry(models.Model):
     def _invalidate_sent_values(self):
         """Cyclos may have kept a write even if Odoo later returns to the old value."""
         for entry in self:
-            if entry.direction != "export" or entry.state not in ("partial", "uncertain"):
+            if entry.direction != "export" or entry.state not in ("partial", "uncertain", "mismatch"):
                 continue
             wallet = entry.wallet_id
             if not wallet or not wallet.cyclos_user_values_sent:
@@ -883,7 +886,7 @@ class CyclosUserSyncPreviewWallet(models.TransientModel):
         ("pending", "To read"), ("unchanged", "Unchanged"), ("ready", "To apply"),
         ("changed", "Changed since the preview"), ("refused", "Refused"), ("missing", "Missing in Cyclos"),
         ("failed", "Failed"), ("applied", "Applied"), ("partial", "Partially applied"),
-        ("uncertain", "Outcome uncertain"),
+        ("uncertain", "Outcome uncertain"), ("mismatch", "Written but not matching"),
     ], required=True, help="Status of this wallet in the preview.")
     _workflow_defaults = dict(state="pending", log_id=False, requests=[], odoo_writes=[], line_ids=[],
                               local_group_id=False, remote_group=False, group_name=False,
@@ -1095,7 +1098,12 @@ class CyclosUserSyncPreviewWallet(models.TransientModel):
         return log
 
     def _apply(self, durable=False):
-        """Replay stored requests if the wallet still matches the built snapshot."""
+        """Replay stored requests if the wallet still matches the built snapshot.
+
+        A failed verification read leaves the outcome uncertain: Cyclos accepted
+        every write, but may have silently ignored some fields. Neither success
+        nor a mismatch can be established without reading them back.
+        """
         self._lock()
         if self.log_id or self.state not in ("ready", "unchanged", "refused", "missing"):
             return
@@ -1218,6 +1226,18 @@ class CyclosUserSyncPreviewWallet(models.TransientModel):
                 if self._auto_disabled(currency) or not self._lock_and_check_snapshot(wallet, currency):
                     self._mark_stale()
                     return
+        if stored:
+            try:
+                differences = self._verify_export_writes(wallet)
+            except (AccessError, DatabaseError):
+                raise
+            except Exception as error:
+                self._record_error(_("Could not verify the values written to Cyclos: %s")
+                                   % self._error_text(error), "uncertain")
+                return isinstance(error, UNREACHABLE)
+            if differences:
+                self._record_error("\n".join(differences), "mismatch")
+                return
         wallet.write({
             "cyclos_user_values_sent": dump_cyclos_values({
                 **json.loads(wallet.cyclos_user_values_sent or "{}"), **json.loads(self.values_snapshot),
@@ -1228,6 +1248,34 @@ class CyclosUserSyncPreviewWallet(models.TransientModel):
         if stored:
             self._log("applied")
             self._workflow().state = "applied"
+
+    def _verify_export_writes(self, wallet):
+        """Compare only written lines, using the actual payloads (notably numeric coordinates)."""
+        sent_user, sent_address = {}, {}
+        address_path = None
+        for request in self._request_data():
+            if request["entrypoint"].startswith("/users/"):
+                sent_user = request["data"]
+            else:
+                sent_address = request["data"]
+                if request["method"] == "PUT":
+                    address_path = request["entrypoint"]
+        data, _listing, address = wallet._cyclos_read_user_state(bool(sent_address), address_path)
+        current = address[1]["address"] if address else {}
+        kinds = wallet._cyclos_custom_kinds(data)
+        differences = []
+        for line in self.line_ids:
+            if line.action == "keep":
+                continue
+            name = line.name
+            sent = wallet._cyclos_remote_field(name, sent_user, sent_address)
+            read = wallet._cyclos_remote_field(name, data["user"], current)
+            change = wallet._cyclos_field_change(
+                name, sent, read, equal=wallet._cyclos_canonical_equal(kinds.get(name), sent, read),
+            )
+            if change:
+                differences.append(_("%(name)s: sent %(odoo_value)r, read %(cyclos_value)r") % change)
+        return differences
 
     def _apply_import(self, wallet, currency):
         """Check every stored before-value, then write both records atomically."""
@@ -1466,7 +1514,7 @@ class CyclosUserSyncPreviewWallet(models.TransientModel):
             return
         wallet = self.wallet_id
         refused = wallet.cyclos_user_values_refused
-        if state == "refused":
+        if state in ("refused", "mismatch"):
             if self.values_snapshot:
                 refused = self.values_snapshot
         wallet._cyclos_record_sync_error(error, refused)

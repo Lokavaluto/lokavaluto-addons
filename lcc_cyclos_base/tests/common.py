@@ -39,7 +39,8 @@ class FakeCyclosUsers:
     Cyclos requires of users (``emailRequired``, ``generatedUsername``,
     ``customFields``) in ``data-for-new`` and ``data-for-edit``;
     ``registration`` is the answer to ``POST /users``; ``unreachable``
-    makes every call fail as when Cyclos cannot be reached.
+    makes every call fail as when Cyclos cannot be reached. ``ignore`` lists
+    mapped field names whose writes Cyclos accepts without saving them.
     """
 
     def __init__(
@@ -55,9 +56,11 @@ class FakeCyclosUsers:
         requirements=None,
         registration=None,
         unreachable=False,
+        ignore=(),
     ):
         self.edit_data = edit_data or {}
         self.refuse = set(refuse)
+        self.ignore = set(ignore)
         self.groups = groups or {}
         self.registration_groups = list(registration_groups)
         self.addresses = addresses or {}
@@ -128,11 +131,11 @@ class FakeCyclosUsers:
             return MagicMock(text=json.dumps(self.registration))
         return MagicMock(text="{}")
 
-    def _accepted(self, previous, sent):
+    def _accepted(self, previous, sent, prefix=""):
         """Cyclos trims stored text, not the request captured in calls."""
         return {**previous, **{
             key: value.strip() if isinstance(value, str) else value
-            for key, value in sent.items()
+            for key, value in sent.items() if prefix + key not in self.ignore
         }}
 
     def _address_call(self, method, url, body):
@@ -152,7 +155,7 @@ class FakeCyclosUsers:
                     url, 422, {"code": "validation", "generalErrors": ["address refused"]}
                 )
             self.address_edit[address_id] = self._accepted(
-                self.address_edit[address_id], json.loads(body)
+                self.address_edit[address_id], json.loads(body), "address."
             )
             return MagicMock(text="")
         user_id = parts[0]
@@ -165,7 +168,7 @@ class FakeCyclosUsers:
         address_id = "999"
         while address_id in self.address_edit:
             address_id = str(int(address_id) + 1)
-        self.address_edit[address_id] = self._accepted({}, json.loads(body))
+        self.address_edit[address_id] = self._accepted({}, json.loads(body), "address.")
         self.addresses.setdefault(user_id, []).append({"id": address_id, "defaultAddress": True})
         return MagicMock(text=json.dumps(address_id))
 

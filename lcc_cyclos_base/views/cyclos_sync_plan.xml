@@ -103,7 +103,7 @@
                     decoration-info="state == 'sending'"
                     decoration-success="state == 'applied'"
                     decoration-warning="state in ('partial', 'uncertain')"
-                    decoration-danger="state in ('refused', 'failed', 'missing')" />
+                    decoration-danger="state in ('refused', 'mismatch', 'failed', 'missing')" />
                 <field name="change_count" sum="Total changes" />
                 <field name="error" />
                 <field name="plan_id" />
@@ -130,7 +130,7 @@
                                 decoration-info="state == 'sending'"
                                 decoration-success="state == 'applied'"
                                 decoration-warning="state in ('partial', 'uncertain')"
-                                decoration-danger="state in ('refused', 'failed')" />
+                                decoration-danger="state in ('refused', 'mismatch', 'failed')" />
                         </group>
                     </group>
                     <div class="alert alert-warning" role="alert" attrs="{'invisible': [('error', '=', False)]}">
@@ -179,7 +179,7 @@
                 <field name="group_id" />
                 <field name="plan_id" />
                 <filter name="problems" string="Needs attention"
-                    domain="[('state', 'in', ['refused', 'failed', 'partial', 'uncertain', 'missing'])]" />
+                    domain="[('state', 'in', ['refused', 'mismatch', 'failed', 'partial', 'uncertain', 'missing'])]" />
                 <group expand="0" string="Group By">
                     <filter name="group_state" string="State" context="{'group_by': 'state'}" />
                     <filter name="group_holder" string="Holder" context="{'group_by': 'holder_id'}" />
@@ -358,6 +358,7 @@
                     </group>
                     <group string="Entries needing attention" col="6" attrs="{'invisible': [('id', '=', False)]}">
                             <field name="refused_count" />
+                            <field name="mismatch_count" />
                             <field name="failed_count" />
                             <field name="partial_count" />
                              <field name="uncertain_count" />
@@ -373,7 +374,7 @@
                                         decoration-info="state == 'sending'"
                                         decoration-success="state == 'applied'"
                                         decoration-warning="state in ('partial', 'uncertain')"
-                                        decoration-danger="state in ('refused', 'failed')" />
+                                        decoration-danger="state in ('refused', 'mismatch', 'failed')" />
                                     <field name="change_count" sum="Total changes" />
                                     <field name="error" />
                                 </tree>

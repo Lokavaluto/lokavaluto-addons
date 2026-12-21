@@ -46,6 +46,7 @@ class TestCyclosSyncConcurrency(CyclosUserFieldsCase):
     def _transfer(self, remote_id, name, version=1, **custom):
         return self._reads(remote_id) + [
             ("put", f"/users/{remote_id}", self._body(name, version, **custom)),
+            ("get", f"/users/{remote_id}/data-for-edit", None),
         ]
 
     def _assert_calls(self, fake, expected):

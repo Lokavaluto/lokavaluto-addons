@@ -948,13 +948,15 @@ class ResPartnerBackend(models.Model):
             timeout=CYCLOS_USER_SYNC_TIMEOUT,
         ).text)
 
-    def _cyclos_read_user_state(self, include_address):
-        """Read the user and, if requested, its current default address."""
+    def _cyclos_read_user_state(self, include_address, address_path=None):
+        """Read the user and, if requested, the address just updated or the current default."""
         self.ensure_one()
         currency = self.alt_currency_id
         user = json.loads(currency._cyclos_rest_call(
             "GET", f"/users/{self.cyclos_id}/data-for-edit", timeout=CYCLOS_USER_SYNC_TIMEOUT
         ).text)
+        if address_path:
+            return user, None, (address_path, self._cyclos_read_address(address_path))
         if not include_address:
             return user, None, None
         listing = self._cyclos_address_listing()

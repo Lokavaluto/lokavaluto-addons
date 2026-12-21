@@ -72,9 +72,11 @@ class TestCyclosSyncRetention(CyclosUserFieldsCase):
         uncertain = self._entry(running, 100, wallet=wallet, state="uncertain", automatic=True)
         superseded = self._entry(running, 100, wallet=second, automatic=True)
         retry = self._entry(running, 80, wallet=second, automatic=True)
+        mismatch = self._entry(running, 80, wallet=self._wallet(currency, cyclos_id="99"),
+                               state="mismatch", automatic=True, accepted_count=1)
         currency.write({"cyclos_sync_retention_days": 30, "cyclos_sync_retention_line_limit": 1})
         self._cleanup()
-        protected = active | uncertain | retry
+        protected = active | uncertain | retry | mismatch
         self.assertEqual(protected.exists(), protected)
         self.assertFalse(superseded.exists())
         later = self._entry(running, 5, wallet=wallet, state="failed", automatic=True)
