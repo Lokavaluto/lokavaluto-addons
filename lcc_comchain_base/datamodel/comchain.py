@@ -16,6 +16,7 @@ class ComchainRegisterInfo(Datamodel):
     address = fields.String(required=True)
     wallet = fields.String(required=True)
     message_key = fields.String(required=True)
+    label = fields.String(required=False)
 
 
 class ComchainActivateInfo(Datamodel):

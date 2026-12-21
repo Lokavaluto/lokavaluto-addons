@@ -3,7 +3,7 @@ import logging
 
 from werkzeug.exceptions import NotFound
 
-from odoo.exceptions import AccessDenied
+from odoo.exceptions import AccessDenied, ValidationError
 
 from odoo.addons.base_rest import restapi
 from odoo.addons.lcc_lokavaluto_app_connection.tools import (
@@ -38,19 +38,18 @@ class ComchainService(Component):
         partner_ids = partner.search(
             [("lcc_backend_ids.comchain_id", "in", params.addresses)]
         )
-        res = {}
+        wallets = self.env["res.wallet"]
         for partner in partner_ids:
-            wallets = partner.get_wallets_by_currency_type("comchain")
-            for wallet in wallets:
-                res[wallet.comchain_id] = {
-                    "partner_id": partner.id,
-                    "public_name": partner.public_name,
-                }
+            wallets |= partner.get_wallets_by_currency_type("comchain")
+        res = {
+            wallet.comchain_id: info
+            for wallet, info in wallets._get_contact_info().items()
+        }
         # Historical transactions still need names after a wallet is archived.
         # Resolve only missing addresses so the active owner always wins.
         missing = set(params.addresses) - res.keys()
         res.update(
-            self.env["res.partner.backend"]._get_archived_wallet_contacts(
+            self.env["res.wallet"]._get_archived_wallet_contacts(
                 missing, "comchain", "comchain_id"
             )
         )
@@ -66,6 +65,15 @@ class ComchainService(Component):
         Add comchain account details on partner
         """
         partner = self.env.user.partner_id
+        # Older clients and wallet imports may omit the name. When supplied,
+        # it is required to be non-empty; the wallet model checks the rest.
+        label_values = {}
+        label = getattr(params, "label", None)
+        if label is not None:
+            label = self.env["res.wallet"]._normalize_label(label)
+            if not label:
+                raise ValidationError("[label-required] A wallet name is required.")
+            label_values["label"] = label
         currency_name = ""
         # Find the alternative currency on which the wallet must be created
         if isinstance(params.wallet, str):
@@ -99,7 +107,7 @@ class ComchainService(Component):
             }
 
         # Search for existing wallets (including archived) with this address
-        Wallet = self.env["res.partner.backend"]
+        Wallet = self.env["res.wallet"]
         wallets = Wallet.with_context(active_test=False).search(
             [
                 ("alt_currency_id", "=", alt_currency.id),
@@ -132,12 +140,18 @@ class ComchainService(Component):
             lambda w: not w.active and w.partner_id.id == partner.id
         )
         if archived_own:
+            # Without a new name, drop an old one now used by another wallet.
+            if not label_values and archived_own[0]._find_label_clash(
+                archived_own[0].label
+            ):
+                label_values["label"] = False
             archived_own[0].sudo().write(
                 {
                     "active": True,
                     "comchain_status": "pending",
                     "comchain_wallet": params.wallet,
                     "comchain_message_key": params.message_key,
+                    **label_values,
                 }
             )
             return True
@@ -153,6 +167,7 @@ class ComchainService(Component):
                 "comchain_id": params.address,
                 "comchain_wallet": params.wallet,
                 "comchain_message_key": params.message_key,
+                **label_values,
             }
         )
         return True
@@ -167,7 +182,7 @@ class ComchainService(Component):
 
         """
         require_group(self.env, WALLET_ACCOUNTS_MANAGER)
-        wallet_obj = self.env["res.partner.backend"]
+        wallet_obj = self.env["res.wallet"]
         for account in params.accounts:
             domain = [
                 ("comchain_id", "=", account.address),
@@ -191,7 +206,7 @@ class ComchainService(Component):
     def discard(self, params):
         """Discard comchain accounts"""
         require_group(self.env, WALLET_ACCOUNTS_MANAGER)
-        wallet_obj = self.env["res.partner.backend"]
+        wallet_obj = self.env["res.wallet"]
         for account in params.accounts:
             wallet_id = wallet_obj.search(
                 [

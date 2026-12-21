@@ -60,7 +60,7 @@ class LccApiService(Component):
         Override in backend add-ons.
 
         Returns:
-            Single ``res.partner.backend`` record.
+            Single ``res.wallet`` record.
 
         Raises:
             odoo.exceptions.MissingError: always in base (no

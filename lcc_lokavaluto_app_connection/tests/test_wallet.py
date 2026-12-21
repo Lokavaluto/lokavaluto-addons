@@ -1,11 +1,13 @@
 from types import SimpleNamespace
 
-from odoo.exceptions import MissingError
+from odoo.exceptions import MissingError, ValidationError
+from odoo.modules.migration import load_script
+from odoo.modules.module import get_resource_path
 from odoo.tests.common import TransactionCase
 
 
 class TestWalletGetByUri(TransactionCase):
-    """Test res.partner.backend.get_by_uri."""
+    """Test res.wallet.get_by_uri."""
 
     def setUp(self):
         super().setUp()
@@ -30,7 +32,7 @@ class TestWalletGetByUri(TransactionCase):
         user = self.env["res.users"].create(
             {"name": login.capitalize(), "login": login}
         )
-        wallet = self.env["res.partner.backend"].create(
+        wallet = self.env["res.wallet"].create(
             {
                 "partner_id": user.partner_id.id,
                 "name": f"foo:{addr}",
@@ -46,27 +48,27 @@ class TestWalletGetByUri(TransactionCase):
     def test_get_by_uri_returns_wallet(self):
         alice = self._make_user_and_wallet("alice")
         uri = f"{self.currency.uri}/wallet/0xalice"
-        wallet = self.env["res.partner.backend"].get_by_uri(uri)
+        wallet = self.env["res.wallet"].get_by_uri(uri)
         self.assertEqual(wallet.id, alice.wallet.id)
 
     def test_get_by_uri_unknown_currency(self):
         self._make_user_and_wallet("alice")
         with self.assertRaises(MissingError):
-            self.env["res.partner.backend"].get_by_uri(
+            self.env["res.wallet"].get_by_uri(
                 "foo://nonexistent/wallet/0xalice"
             )
 
     def test_get_by_uri_unknown_wallet(self):
         self._make_user_and_wallet("alice")
         with self.assertRaises(MissingError):
-            self.env["res.partner.backend"].get_by_uri(
+            self.env["res.wallet"].get_by_uri(
                 f"{self.currency.uri}/wallet/0xnonexistent"
             )
 
     def test_get_by_uri_malformed(self):
         self._make_user_and_wallet("alice")
         with self.assertRaises(MissingError):
-            self.env["res.partner.backend"].get_by_uri("garbage")
+            self.env["res.wallet"].get_by_uri("garbage")
 
 
 class TestGetAuthorizedActionsReconvert(TransactionCase):
@@ -104,7 +106,7 @@ class TestGetAuthorizedActionsReconvert(TransactionCase):
         user = self.env["res.users"].create(
             {"name": login.capitalize(), "login": login}
         )
-        wallet = self.env["res.partner.backend"].create(
+        wallet = self.env["res.wallet"].create(
             {
                 "partner_id": user.partner_id.id,
                 "name": f"foo:0x{login}",
@@ -200,11 +202,11 @@ class TestPaymentRequestAllowedRule(TransactionCase):
             }
         )
         self.PaymentRequestAllowedRule = self.env["payment.request.allowed.rule"]
-        self.ResPartnerBackend = self.env["res.partner.backend"]
+        self.ResWallet = self.env["res.wallet"]
 
     def _make_wallet(self, name="foo:testwallet", ident="testwallet"):
         partner = self.env["res.partner"].create({"name": name})
-        return self.ResPartnerBackend.create(
+        return self.ResWallet.create(
             {
                 "partner_id": partner.id,
                 "name": name,
@@ -293,3 +295,276 @@ class TestPaymentRequestAllowedRule(TransactionCase):
         wallet = self._make_wallet()
         # No active rule matches -> default is False
         self.assertFalse(wallet.is_payment_request_allowed)
+
+
+class TestWalletLabel(TransactionCase):
+    """Test the wallet label set by its owner."""
+
+    def setUp(self):
+        super().setUp()
+        currency_product = self.env.ref(
+            "lcc_lokavaluto_app_connection.product_product_numeric_lcc"
+        ).sudo()
+        currency = self.env["res.alt.currency"].create(
+            {
+                "name": "Test Currency",
+                "ident": "testcurrency",
+                "active": True,
+                "engine": "foo",
+                "currency_unit_product_id": currency_product.id,
+            }
+        )
+        user = self.env["res.users"].create({"name": "Alice", "login": "alice"})
+        self.wallet = self.env["res.wallet"].create(
+            {
+                "partner_id": user.partner_id.id,
+                "name": "foo:alice",
+                "ident": "alice",
+                "alt_currency_id": currency.id,
+            }
+        )
+
+    def test_label_is_sent_with_the_wallet_data(self):
+        self.wallet.label = "Shop"
+
+        account = self.wallet.get_wallet_json_data()["accounts"][0]
+
+        self.assertEqual(account["label"], "Shop")
+
+    def test_missing_label_is_sent_empty(self):
+        account = self.wallet.get_wallet_json_data()["accounts"][0]
+
+        self.assertEqual(account["label"], "")
+
+    def test_label_length_is_limited(self):
+        self.wallet.label = "x" * 30
+        with self.assertRaisesRegex(ValidationError, r"\[label-too-long\]"):
+            self.wallet.label = "x" * 31
+
+    ## Wallet name rules. Keep these lists in line with LokAPI's
+    ## ``walletLabel.ts`` tests: both sides apply the same rules.
+
+    def _sibling(self, label=None, partner=None, currency=None, active=True):
+        vals = {
+            "partner_id": (partner or self.wallet.partner_id).id,
+            "name": f"foo:sibling{len(self.env['res.wallet'].search([]))}",
+            "alt_currency_id": (currency or self.wallet.alt_currency_id).id,
+            "active": active,
+        }
+        if label is not None:
+            vals["label"] = label
+        return self.env["res.wallet"].create(vals)
+
+    def test_label_is_normalised_when_stored(self):
+        for written, stored in (
+            ("  Shop   One ", "Shop One"),
+            ("Shop\tOne", "Shop One"),
+            ("Cafe\u0301", "Caf\u00e9"),
+            ("L\u2019atelier", "L'atelier"),
+            ("   ", False),
+            ("", False),
+        ):
+            with self.subTest(written=written):
+                self.wallet.label = written
+                self.assertEqual(self.wallet.label, stored)
+        self.assertEqual(self._sibling("  New   name ").label, "New name")
+
+    def test_label_accepts_letters_digits_spaces_hyphens_and_apostrophes(self):
+        for label in ("Shop", "Caf\u00e9 2", "Boutique \u00c9t\u00e9", "Wallet 12",
+                      "\u041c\u0430\u0433\u0430\u0437\u0438\u043d", "x" * 30,
+                      "a-b", "L'atelier", "Caf\u00e9-librairie", "Shop - Paris",
+                      "Jo's 2"):
+            with self.subTest(label=label):
+                self.wallet.label = label
+                self.assertEqual(self.wallet.label, label)
+
+    def test_label_refuses_other_characters(self):
+        for label in ("a/b", "a\\b", "a_b", 'a"b', "shop!", "a.b", "a,b", "a@b",
+                      "a#b", "a&b", "(a)", "shop \U0001f600", "-shop", "shop-",
+                      "'shop", "shop'", "-", "'", "a\u2013b", "a`b"):
+            with self.subTest(label=label):
+                with self.assertRaisesRegex(
+                    ValidationError, r"\[label-invalid-characters\]"
+                ):
+                    with self.env.cr.savepoint():
+                        self.wallet.label = label
+
+    def test_label_is_unique_per_owner_in_a_currency(self):
+        self.wallet.label = "Shop"
+        for label in ("Shop", "shop", " SHOP "):
+            with self.subTest(label=label):
+                with self.assertRaisesRegex(
+                    ValidationError, r"\[label-not-unique\]"
+                ):
+                    with self.env.cr.savepoint():
+                        self._sibling(label)
+        sibling = self._sibling("Savings")
+        with self.assertRaisesRegex(ValidationError, r"\[label-not-unique\]"):
+            with self.env.cr.savepoint():
+                sibling.label = "SHOP"
+
+    def test_label_may_be_used_again_in_another_currency(self):
+        self.wallet.label = "Shop"
+        other_currency = self.env["res.alt.currency"].create(
+            {"name": "Other", "ident": "othercurrency", "engine": "foo"}
+        )
+        self.assertEqual(self._sibling("Shop", currency=other_currency).label, "Shop")
+        with self.assertRaisesRegex(ValidationError, r"\[label-not-unique\]"):
+            with self.env.cr.savepoint():
+                self._sibling("shop", currency=other_currency)
+
+    def test_label_uniqueness_ignores_other_owners_and_archived_wallets(self):
+        self.wallet.label = "Shop"
+        other_partner = self.env["res.partner"].create({"name": "Bob"})
+        self.assertEqual(self._sibling("Shop", partner=other_partner).label, "Shop")
+        archived = self._sibling("Old", active=False)
+        self.assertEqual(self._sibling("Old").label, "Old")
+        self.assertEqual(archived.label, "Old")
+
+    def test_wallet_may_keep_its_own_name(self):
+        self.wallet.label = "Shop"
+        self.wallet.label = "shop"
+        self.assertEqual(self.wallet.label, "shop")
+
+    def test_several_unnamed_wallets_are_allowed(self):
+        self.assertFalse(self.wallet.label)
+        self.assertFalse(self._sibling().label)
+
+    ## Owners with several wallets
+
+    def test_wallets_of_an_owner_with_several_are_told_apart(self):
+        self.wallet.status = "active"
+        self.assertFalse(self.wallet._filter_with_siblings())
+
+        sibling = self._sibling("Shop")
+        sibling.status = "active"
+        bob = self.env["res.partner"].create({"name": "Bob"})
+        single = self._sibling(partner=bob)
+        single.status = "active"
+
+        wallets = self.wallet | sibling | single
+        self.assertEqual(wallets._filter_with_siblings(), self.wallet | sibling)
+
+    def test_only_active_wallets_of_the_same_currency_count_as_siblings(self):
+        self.wallet.status = "active"
+        other_currency = self.env["res.alt.currency"].create(
+            {"name": "Other", "ident": "othercurrency", "engine": "foo"}
+        )
+        self._sibling(currency=other_currency).status = "active"
+        self._sibling().status = "to_confirm"
+        self._sibling(active=False).status = "active"
+
+        self.assertFalse(self.wallet._filter_with_siblings())
+
+    ## Favorite marks follow the person when a wallet is replaced
+
+    def _fans(self, count=2):
+        return self.env["res.users"].create(
+            [{"name": f"Fan {i}", "login": f"fan{i}"} for i in range(count)]
+        )
+
+    def test_archiving_a_wallet_hands_its_favorites_to_the_newest_wallet(self):
+        fans = self._fans()
+        self.wallet.favorite_user_ids = fans
+        older = self._sibling("Older")
+        newest = self._sibling("Newest")
+        newest.favorite_user_ids = fans[0]
+
+        self.wallet.active = False
+
+        self.assertFalse(self.wallet.favorite_user_ids)
+        self.assertEqual(newest.favorite_user_ids, fans)
+        self.assertFalse(older.favorite_user_ids)
+
+    def test_favorites_are_not_handed_to_another_person_or_currency(self):
+        fans = self._fans()
+        self.wallet.favorite_user_ids = fans
+        other_currency = self.env["res.alt.currency"].create(
+            {"name": "Other", "ident": "othercurrency", "engine": "foo"}
+        )
+        foreign = self._sibling("Foreign", currency=other_currency)
+        stranger = self._sibling(
+            "Stranger", partner=self.env["res.partner"].create({"name": "Bob"})
+        )
+        archived = self._sibling("Archived", active=False)
+
+        self.wallet.active = False
+
+        self.assertEqual(self.wallet.favorite_user_ids, fans)
+        self.assertFalse((foreign | stranger | archived).favorite_user_ids)
+
+    def test_a_new_wallet_takes_the_favorites_left_on_archived_wallets(self):
+        fans = self._fans()
+        self.wallet.favorite_user_ids = fans
+        self.wallet.active = False
+        self.assertEqual(self.wallet.favorite_user_ids, fans)
+
+        replacement = self._sibling("Replacement")
+        later = self._sibling("Later")
+
+        self.assertEqual(replacement.favorite_user_ids, fans)
+        self.assertFalse(self.wallet.favorite_user_ids)
+        self.assertFalse(later.favorite_user_ids)
+
+    def test_an_archived_wallet_reactivated_keeps_its_favorites(self):
+        fans = self._fans()
+        self.wallet.favorite_user_ids = fans
+        self.wallet.active = False
+        self.wallet.active = True
+
+        self.assertEqual(self.wallet.favorite_user_ids, fans)
+
+    def test_other_writes_leave_the_favorites_alone(self):
+        fans = self._fans()
+        self.wallet.favorite_user_ids = fans
+        self._sibling("Other")
+
+        self.wallet.write({"status": "blocked", "active": True})
+        self.wallet.label = "Shop"
+
+        self.assertEqual(self.wallet.favorite_user_ids, fans)
+
+    def test_migration_gives_partner_favorites_to_all_their_wallets(self):
+        fans = self._fans(3)
+        partner = self.wallet.partner_id
+        sibling = self._sibling("Sibling")
+        archived = self._sibling("Archived", active=False)
+        stranger = self._sibling(
+            "Stranger", partner=self.env["res.partner"].create({"name": "Bob"})
+        )
+        # Neither the creator nor anybody else is a favorite user by default
+        (partner | stranger.partner_id).favorite_user_ids = [(5, 0, 0)]
+        partner.favorite_user_ids = fans[:2]
+        sibling.favorite_user_ids = fans[0]
+        walletless = self.env["res.partner"].create({"name": "No wallet"})
+        walletless.favorite_user_ids = fans
+        self.env.flush_all()
+
+        script = load_script(
+            get_resource_path(
+                "lcc_lokavaluto_app_connection",
+                "migrations", "16.0.1.9.0", "post-migrate.py",
+            ),
+            "lcc_lokavaluto_app_connection",
+        )
+        script.migrate(self.env.cr, "16.0.1.8.0")
+        self.env.invalidate_all()
+
+        for wallet in (self.wallet, sibling, archived):
+            with self.subTest(wallet=wallet.label):
+                self.assertEqual(wallet.favorite_user_ids, fans[:2])
+        self.assertFalse(stranger.favorite_user_ids)
+        self.assertEqual(partner.favorite_user_ids, fans[:2])
+
+    def test_names_saved_before_the_rules_survive_other_writes(self):
+        """Only writing the name checks it: status changes still work."""
+        self.wallet.label = "Shop"
+        legacy = self._sibling("Savings")
+        # A duplicate saved before the rules existed.
+        self.env.cr.execute(
+            "UPDATE res_wallet SET label = %s WHERE id = %s", ("Shop", legacy.id)
+        )
+        legacy.invalidate_recordset()
+        legacy.active = False
+        legacy.active = True
+        self.assertEqual(legacy.label, "Shop")
