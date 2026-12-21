@@ -169,6 +169,13 @@ is nothing else it can safely delete. It logs the entry and field-line counts
 removed. A plan remains with its definition and chatter even if every entry
 has been removed.
 
+The **Cyclos journal** button at the top of the currency form counts and
+opens the attempts you can see across the currency’s plans, newest first.
+Administrators see all plans; wallet managers see only their own. Search by
+holder, **Cyclos field** (for example `address.city`) or **Odoo expression**
+(for example `partner_id.city`). The last two searches match part of the
+text recorded on any field line of the attempt.
+
 Retention covers the journal, not temporary previews. Cleanup keeps sends in
 progress and the latest export evidence used for automatic retries. It preserves unresolved
 partial sends and the evidence used to skip missing users. The line limit

@@ -99,7 +99,8 @@
         <field name="name">cyclos.user.sync.entry.view.tree</field>
         <field name="model">cyclos.user.sync.entry</field>
         <field name="arch" type="xml">
-            <tree string="Cyclos plan entries" create="0" edit="0" delete="0">
+            <tree string="Cyclos plan entries" create="0" edit="0" delete="0" default_order="id desc">
+                <field name="create_date" />
                 <field name="holder_id" />
                 <field name="group_id" />
                 <field name="state" widget="badge"
@@ -180,6 +181,9 @@
             <search string="Search Cyclos plan entries">
                 <field name="state" />
                 <field name="holder_id" />
+                <!-- Use text inputs rather than a relational picker for the two line searches. -->
+                <field name="remote_id" string="Cyclos field" filter_domain="[('line_ids.name', 'ilike', self)]" />
+                <field name="values_snapshot" string="Odoo expression" filter_domain="[('line_ids.expression', 'ilike', self)]" />
                 <field name="group_id" />
                 <field name="plan_id" />
                 <filter name="problems" string="Needs attention"

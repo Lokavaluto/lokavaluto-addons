@@ -165,6 +165,69 @@ class TestCyclosSyncViews(CyclosUserFieldsCase):
         note, = arch.xpath("//div[hasclass('o_cyclos_no_running_plan')]")
         self.assertEqual(json.loads(note.get("modifiers")).get("invisible"), [["cyclos_sync_running", "=", True]])
 
+    def test_currency_opens_its_synchronization_journal(self):
+        currency, other = self._currency(), self._currency(ident="currencyB")
+        own = self._definition(currency)
+        for plan, uid in ((own, "71"), (self._definition(other), "72")):
+            self.env["cyclos.user.sync.entry"]._workflow().create({
+                "plan_id": plan.id, "wallet_id": self._wallet(plan.currency_id, cyclos_id=uid).id, "state": "failed",
+            })
+        action = currency.action_cyclos_sync_journal()
+        self.assertEqual(action["res_model"], "cyclos.user.sync.entry")
+        self.assertIn(currency.name, action["display_name"])
+        self.assertEqual(self.env[action["res_model"]].search(action["domain"]), own.entry_ids)
+        view = self.env.ref("lcc_cyclos_base.res_alt_currency_cyclos_view_form")
+        arch = etree.fromstring(self.env["res.alt.currency"].get_view(view.id, "form")["arch"])
+        self.assertTrue(arch.xpath("//button[@name='action_cyclos_sync_journal']"))
+        tree = self.env.ref("lcc_cyclos_base.cyclos_user_sync_entry_view_tree")
+        tree_arch = etree.fromstring(self.env["cyclos.user.sync.entry"].get_view(tree.id, "tree")["arch"])
+        self.assertEqual(tree_arch.get("default_order"), "id desc")
+        self.assertTrue(tree_arch.xpath("//field[@name='create_date']"))
+
+    def test_currency_journal_button_counts_only_visible_attempts(self):
+        currency = self._currency()
+        manager = self._manager()
+        admin = self.env.ref("base.user_admin")
+        clerk = new_test_user(self.env, login="journal-clerk", groups="base.group_user")
+        own = self._definition(currency.with_user(manager))
+        other = self._definition(currency)
+        Entry = self.env["cyclos.user.sync.entry"]
+        Entry._workflow().create([{"plan_id": plan.id, "state": "failed"} for plan in (own, own, other)])
+        view = self.env.ref("lcc_cyclos_base.res_alt_currency_cyclos_view_form")
+        for user, expected in ((admin, 3), (manager, 2), (clerk, None)):
+            with self.subTest(user=user.login):
+                record = currency.with_user(user)
+                arch = etree.fromstring(record.get_view(view.id, "form")["arch"])
+                buttons = arch.xpath("//div[@name='button_box']/button[@name='action_cyclos_sync_journal']")
+                if expected is None:
+                    self.assertFalse(buttons)
+                    continue
+                self.assertEqual(len(buttons), 1)
+                field, = buttons[0].xpath("field[@widget='statinfo']")
+                self.assertEqual(record[field.get("name")], expected)
+                action = record.action_cyclos_sync_journal()
+                self.assertEqual(Entry.with_user(user).search_count(action["domain"]), expected)
+
+    def test_journal_search_uses_field_details(self):
+        currency = self._currency()
+        plan = self._definition(currency)
+        Entry = self.env["cyclos.user.sync.entry"]
+        first, second = Entry._workflow().create([{
+            "plan_id": plan.id, "state": "applied",
+            "line_ids": [fields.Command.create({"name": name, "expression": source, "action": "fill"})],
+        } for name, source in (("address.city", "partner_id.city"), ("other", "partner_id.website"))])
+        action = currency.action_cyclos_sync_journal()
+        view = self.env.ref("lcc_cyclos_base.cyclos_user_sync_entry_view_search")
+        arch = etree.fromstring(Entry.get_view(view.id, "search")["arch"])
+        self.assertTrue(arch.xpath("./field[@name='holder_id']"))
+        groups = {safe_eval(node.get("context"))["group_by"] for node in arch.xpath("./group/filter")}
+        self.assertTrue({"plan_id", "state", "holder_id"} <= groups)
+        for label, term, expected in (("Cyclos field", "ADDRESS.", first), ("Odoo expression", "WEBSITE", second)):
+            nodes = arch.xpath("./field[@string=$label]", label=label)
+            self.assertEqual(len(nodes), 1, label)
+            domain = safe_eval(nodes[0].get("filter_domain"), {"self": term})
+            self.assertEqual(Entry.search(action["domain"] + domain), expected)
+
     def test_action_visibility_matches_workflow_states(self):
         currency = self._currency()
         first = self._wallet(currency, cyclos_id="77")

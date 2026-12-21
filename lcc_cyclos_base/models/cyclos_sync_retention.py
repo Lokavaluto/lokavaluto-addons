@@ -50,6 +50,29 @@ class CyclosSyncRetention(models.Model):
         help="Estimate using the recent rate and the tighter configured limit. Protected entries can make the actual size larger.",
     )
 
+    cyclos_sync_journal_count = fields.Integer(
+        "Cyclos journal", compute="_compute_cyclos_sync_journal_count",
+        groups="lcc_lokavaluto_app_connection.group_wallet_accounts_manager,base.group_system",
+    )
+
+    @api.depends_context("uid")
+    @api.depends("cyclos_sync_plan_ids.entry_ids")
+    def _compute_cyclos_sync_journal_count(self):
+        """Count visible attempts, not the administrator's retention total."""
+        Entry = self.env["cyclos.user.sync.entry"]
+        for currency in self:
+            currency.cyclos_sync_journal_count = Entry.search_count([
+                ("plan_id.currency_id", "=", currency._origin.id),
+            ])
+
+    def action_cyclos_sync_journal(self):
+        """Open the attempts of the plans of this currency, newest first."""
+        self.ensure_one()
+        action = self.env["ir.actions.actions"]._for_xml_id("lcc_cyclos_base.action_cyclos_user_sync_entry")
+        name = _("Synchronization journal of %s") % self.display_name
+        action.update(name=name, display_name=name, domain=[("plan_id.currency_id", "=", self.id)])
+        return action
+
     @api.constrains("cyclos_sync_retention_days", "cyclos_sync_retention_line_limit")
     def _check_cyclos_sync_retention(self):
         if any(c.cyclos_sync_retention_days < 0 or c.cyclos_sync_retention_line_limit < 0 for c in self):

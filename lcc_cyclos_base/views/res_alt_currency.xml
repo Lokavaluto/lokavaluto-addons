@@ -7,6 +7,16 @@
 	<field name="inherit_id"
             ref="lcc_lokavaluto_app_connection.res_alt_currency_view_form" />
         <field name="arch" type="xml">
+            <xpath expr="//sheet/widget[@name='web_ribbon']" position="before">
+              <div class="oe_button_box" name="button_box">
+                <button name="action_cyclos_sync_journal" type="object"
+                    class="oe_stat_button" icon="fa-book"
+                    groups="lcc_lokavaluto_app_connection.group_wallet_accounts_manager,base.group_system"
+                    attrs="{'invisible': ['|', ('engine', '!=', 'cyclos'), ('id', '=', False)]}">
+                  <field name="cyclos_sync_journal_count" widget="statinfo" />
+                </button>
+              </div>
+            </xpath>
             <xpath expr="//sheet" position="inside">
               <notebook attrs="{'invisible': [('engine', '!=', 'cyclos')]}">
                 <page name="cyclos" string="Cyclos">

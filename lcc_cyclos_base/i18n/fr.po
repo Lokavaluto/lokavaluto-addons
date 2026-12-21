@@ -741,6 +741,7 @@ msgstr "Créé le"
 #: model:ir.model.fields,field_description:lcc_cyclos_base.field_cyclos_user_sync_line__name
 #: model_terms:ir.ui.view,arch_db:lcc_cyclos_base.cyclos_user_sync_line_view_search
 #: model:ir.model.fields,field_description:lcc_cyclos_base.field_cyclos_user_sync_preview_line__name
+#: model_terms:ir.ui.view,arch_db:lcc_cyclos_base.cyclos_user_sync_entry_view_search
 msgid "Cyclos field"
 msgstr "Champ Cyclos"
 
@@ -2262,6 +2263,7 @@ msgstr "Champs comparés pour ce portefeuille, avec les valeurs d’origine et l
 #. module: lcc_cyclos_base
 #: model:ir.model.fields,field_description:lcc_cyclos_base.field_cyclos_user_sync_line__expression
 #: model:ir.model.fields,field_description:lcc_cyclos_base.field_cyclos_user_sync_preview_line__expression
+#: model_terms:ir.ui.view,arch_db:lcc_cyclos_base.cyclos_user_sync_entry_view_search
 msgid "Odoo expression"
 msgstr "Expression Odoo"
 
@@ -2737,6 +2739,13 @@ msgid "No automatic plan is running for this currency: Odoo does not send any ch
 msgstr "Aucun plan automatique n’est en cours pour cette monnaie : Odoo n’envoie de lui-même aucun changement à Cyclos."
 
 #. module: lcc_cyclos_base
+#: model:ir.model.fields,field_description:lcc_cyclos_base.field_res_alt_currency__cyclos_sync_journal_count
 #: model_terms:ir.ui.view,arch_db:lcc_cyclos_base.wallet_cyclos_form_view
 msgid "Cyclos journal"
 msgstr "Journal Cyclos"
+
+#. module: lcc_cyclos_base
+#. odoo-python
+#: code:addons/lcc_cyclos_base/models/cyclos_sync_retention.py:0
+msgid "Synchronization journal of %s"
+msgstr "Journal de synchronisation de %s"
