@@ -326,7 +326,7 @@ class TestComchainPermissions(ComchainTestCase):
         alice = self._make_user_and_wallet("alice", comchain_type="2", addr="0xa")
         # Create a bare wallet with no comchain_wallet (no parsed account data)
         bare_user = self._make_users("bare")
-        self.env["res.partner.backend"].create(
+        self.env["res.wallet"].create(
             {
                 "partner_id": bare_user.partner_id.id,
                 "name": "comchain:0xbare",
@@ -339,6 +339,68 @@ class TestComchainPermissions(ComchainTestCase):
 
         with self.assertRaises(MissingError):
             self._call_get(alice, "0xbare")
+
+    ## Tests: wallet service favorite endpoints
+
+    def _call_favorite(self, caller, wallet_ident, action):
+        """Call a favorite endpoint ("set", "unset", "toggle")."""
+        mock_request = self._mock_request(caller, features_header="wallet/0")
+        service = self._get_wallet_service(caller.user)
+        with patch.object(svc, "request", mock_request):
+            return getattr(service, f"{action}_favorite")(wallet_ident)
+
+    def test_ws_favorite_is_set_on_one_wallet_of_the_recipient(self):
+        """Any user marks a single wallet, not all the wallets of its owner."""
+        alice = self._make_user_and_wallet("alice", comchain_type="0", addr="0xa")
+        bob = self._make_user_and_wallet("bob", comchain_type="0", addr="0xb")
+        bob_second = self._make_comchain_wallet(bob.user, addr="0xb2")
+        carol = self._make_user_and_wallet("carol", comchain_type="0", addr="0xc")
+        bob_second.favorite_user_ids = carol.user
+
+        self.assertEqual(
+            self._call_favorite(alice, "0xb", "set"), {"is_favorite": True}
+        )
+        self.assertEqual(
+            self._call_favorite(alice, "0xb", "set"), {"is_favorite": True}
+        )
+        self.assertEqual(bob.wallet.favorite_user_ids, alice.user)
+        self.assertEqual(bob_second.favorite_user_ids, carol.user)
+
+        self.assertEqual(
+            self._call_favorite(alice, "0xb", "unset"), {"is_favorite": False}
+        )
+        self.assertEqual(
+            self._call_favorite(alice, "0xb", "unset"), {"is_favorite": False}
+        )
+        self.assertFalse(bob.wallet.favorite_user_ids)
+        # Carol's favorite is not Alice's to remove
+        self._call_favorite(alice, "0xb2", "unset")
+        self.assertEqual(bob_second.favorite_user_ids, carol.user)
+
+    def test_ws_favorite_toggle(self):
+        alice = self._make_user_and_wallet("alice", comchain_type="0", addr="0xa")
+        bob = self._make_user_and_wallet("bob", comchain_type="0", addr="0xb")
+
+        self.assertEqual(
+            self._call_favorite(alice, "0xb", "toggle"), {"is_favorite": True}
+        )
+        self.assertEqual(bob.wallet.favorite_user_ids, alice.user)
+        self.assertEqual(
+            self._call_favorite(alice, "0xb", "toggle"), {"is_favorite": False}
+        )
+        self.assertFalse(bob.wallet.favorite_user_ids)
+
+    def test_ws_favorite_refuses_unknown_or_archived_wallets(self):
+        alice = self._make_user_and_wallet("alice", comchain_type="0", addr="0xa")
+        bob = self._make_user_and_wallet("bob", comchain_type="0", addr="0xb")
+        bob.wallet.active = False
+
+        for ident in ("0xb", "0xunknown"):
+            for action in ("set", "unset", "toggle"):
+                with self.subTest(ident=ident, action=action):
+                    with self.assertRaises(MissingError):
+                        self._call_favorite(alice, ident, action)
+        self.assertFalse(bob.wallet.favorite_user_ids)
 
     ## Tests: wallet service archive endpoint
 
@@ -357,7 +419,7 @@ class TestComchainPermissions(ComchainTestCase):
         self._call_archive(alice, "0xb", features_header="wallet/0")
 
         wallet_bob = (
-            self.env["res.partner.backend"]
+            self.env["res.wallet"]
             .with_context(active_test=False)
             .browse(bob.wallet.id)
         )
@@ -372,7 +434,7 @@ class TestComchainPermissions(ComchainTestCase):
         self._call_archive(alice, "0xb", features_header="wallet/0")
 
         wallet_bob = (
-            self.env["res.partner.backend"]
+            self.env["res.wallet"]
             .with_context(active_test=False)
             .browse(bob.wallet.id)
         )
@@ -387,7 +449,7 @@ class TestComchainPermissions(ComchainTestCase):
         self._call_archive(alice, "0xb", features_header="wallet/0")
 
         wallet_bob = (
-            self.env["res.partner.backend"]
+            self.env["res.wallet"]
             .with_context(active_test=False)
             .browse(bob.wallet.id)
         )
@@ -517,7 +579,7 @@ class TestComchainPermissions(ComchainTestCase):
         )
         alice = self._make_user_and_wallet("alice", comchain_type="2", addr="0xa")
         bob = self._make_users("bob")
-        self.env["res.partner.backend"].create(
+        self.env["res.wallet"].create(
             {
                 "partner_id": bob.partner_id.id,
                 "name": "comchain:0xb",
@@ -663,7 +725,7 @@ class TestComchainPermissions(ComchainTestCase):
         )
         alice = self._make_user_and_wallet("alice", comchain_type="2", addr="0xa")
         bob = self._make_users("bob")
-        self.env["res.partner.backend"].create(
+        self.env["res.wallet"].create(
             {
                 "partner_id": bob.partner_id.id,
                 "name": "comchain:0xb",
@@ -811,7 +873,7 @@ class TestComchainPermissions(ComchainTestCase):
         )
         alice = self._make_user_and_wallet("alice", comchain_type="2", addr="0xa")
         bob = self._make_users("bob")
-        self.env["res.partner.backend"].create(
+        self.env["res.wallet"].create(
             {
                 "partner_id": bob.partner_id.id,
                 "name": "comchain:0xb",
@@ -977,7 +1039,7 @@ class TestComchainPermissions(ComchainTestCase):
         )
         alice = self._make_user_and_wallet("alice", comchain_type="2", addr="0xa")
         bob = self._make_users("bob")
-        self.env["res.partner.backend"].create(
+        self.env["res.wallet"].create(
             {
                 "partner_id": bob.partner_id.id,
                 "name": "comchain:0xb",
@@ -990,3 +1052,88 @@ class TestComchainPermissions(ComchainTestCase):
 
         with self.assertRaises(MissingError):
             self._call_authorized_actions(alice, "0xb", features_header="wallet/0")
+
+    ## Tests: wallet service label endpoint
+
+    def _call_set_label(self, caller, wallet_ident, label):
+        """Call the label endpoint via the wallet service."""
+        mock_request = self._mock_request(caller, features_header="wallet/0")
+        service = self._get_wallet_service(caller.user)
+        with patch.object(svc, "request", mock_request):
+            return service.set_label(wallet_ident, SimpleNamespace(label=label))
+
+    def test_ws_label_owner_sets_own_label(self):
+        """A personal user can name their own wallet; spaces are trimmed."""
+        alice = self._make_user_and_wallet("alice", comchain_type="0", addr="0xa")
+
+        result = self._call_set_label(alice, "0xa", "  Shop  ")
+
+        self.assertEqual(alice.wallet.label, "Shop")
+        self.assertEqual(result, {"label": "Shop"})
+
+    def test_ws_label_empty_is_refused(self):
+        alice = self._make_user_and_wallet("alice", comchain_type="0", addr="0xa")
+        alice.wallet.label = "Shop"
+
+        for label in ("", " ", None):
+            with self.subTest(label=label):
+                with self.assertRaisesRegex(
+                    ValidationError, r"\[label-required\]"
+                ):
+                    self._call_set_label(alice, "0xa", label)
+                self.assertEqual(alice.wallet.label, "Shop")
+
+    def test_ws_label_refuses_invalid_or_duplicate_names(self):
+        alice = self._make_user_and_wallet("alice", comchain_type="0", addr="0xa")
+        second = self._make_comchain_wallet(alice.user, addr="0xa2")
+        second.label = "Savings"
+
+        for label, code in (("a/b", "label-invalid-characters"),
+                            ("x" * 31, "label-too-long"),
+                            (" savings ", "label-not-unique")):
+            with self.subTest(label=label):
+                with self.assertRaisesRegex(ValidationError, rf"\[{code}\]"):
+                    with self.env.cr.savepoint():
+                        self._call_set_label(alice, "0xa", label)
+                self.assertFalse(alice.wallet.label)
+
+    def test_ws_label_admin_rename_is_checked_against_the_owner(self):
+        alice = self._make_user_and_wallet("alice", comchain_type="2", addr="0xa")
+        alice.wallet.label = "Shop"
+        bob = self._make_user_and_wallet("bob", comchain_type="0", addr="0xb")
+        bob_second = self._make_comchain_wallet(bob.user, addr="0xb2")
+        bob_second.label = "Savings"
+
+        # Alice's own "Shop" does not matter; Bob's "Savings" does.
+        self._call_set_label(alice, "0xb", "Shop")
+        self.assertEqual(bob.wallet.label, "Shop")
+        with self.assertRaisesRegex(ValidationError, r"\[label-not-unique\]"):
+            with self.env.cr.savepoint():
+                self._call_set_label(alice, "0xb", "savings")
+        self.assertEqual(bob.wallet.label, "Shop")
+
+    def test_ws_label_admin_sets_other_label(self):
+        alice = self._make_user_and_wallet("alice", comchain_type="2", addr="0xa")
+        bob = self._make_user_and_wallet("bob", comchain_type="0", addr="0xb")
+
+        self._call_set_label(alice, "0xb", "Savings")
+
+        self.assertEqual(bob.wallet.label, "Savings")
+
+    def test_ws_label_personal_denied_on_other(self):
+        alice = self._make_user_and_wallet("alice", comchain_type="0", addr="0xa")
+        bob = self._make_user_and_wallet("bob", comchain_type="0", addr="0xb")
+
+        with self.assertRaises(AccessDenied):
+            self._call_set_label(alice, "0xb", "Mine")
+        self.assertFalse(bob.wallet.label)
+
+    def test_label_in_comchain_account_data(self):
+        alice = self._make_user_and_wallet(
+            "alice", addr="0xa", comchain_wallet='"data"'
+        )
+        alice.wallet.label = "Shop"
+
+        account = alice.wallet.get_wallet_json_data()["accounts"][0]
+
+        self.assertEqual(account["label"], "Shop")

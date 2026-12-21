@@ -9,11 +9,11 @@ class TestResWallet(TransactionComponentCase):
         super().setUp()
 
         self.ResAltCurrency = self.env["res.alt.currency"]
-        self.ResPartnerBackend = self.env["res.partner.backend"]
+        self.ResWallet = self.env["res.wallet"]
         self.ResPartner = self.env["res.partner"]
 
     def _create_res_partner_backend(self, partner, currency, ident="98765"):
-        return self.ResPartnerBackend.create(
+        return self.ResWallet.create(
             {
                 "name": f"comchain:{ident}",
                 "alt_currency_id": currency.id,
@@ -42,6 +42,9 @@ class TestResWallet(TransactionComponentCase):
 
         pyc3l = Pyc3l()
         currency = self._create_alt_currency()
+        partner = self._create_res_partner("Safe")
+        self._create_res_partner_backend(partner, currency, ident="123")
+        currency.safe_wallet_partner_id = partner.id
         # Mock the transaction data returned by Pyc3l
         mock("Pyc3l.BlockByNumber", returns=Mock("transactions", bc_txs=[]))
 

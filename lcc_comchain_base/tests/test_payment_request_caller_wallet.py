@@ -51,7 +51,7 @@ class TestPaymentRequestCallerWallet(ComchainTestCase):
         collection = (
             self.env["lokavaluto.private.services"].with_user(caller.user).browse(1)
         )
-        with collection.work_on("res.partner.backend") as work:
+        with collection.work_on("res.wallet") as work:
             service = work.component(usage=usage)
             ## As base_rest loads request parameters: unknown ones are dropped.
             loaded = datamodel.load(params, unknown=EXCLUDE)

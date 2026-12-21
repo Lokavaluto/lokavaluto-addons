@@ -31,7 +31,7 @@ class TestLccApiBackendRequired(TransactionComponentCase):
             }
         )
         owner = self.env["res.partner"].create({"name": "Wallet owner"})
-        wallet = self.env["res.partner.backend"].create(
+        wallet = self.env["res.wallet"].create(
             {
                 "name": "foo:owner",
                 "ident": "owner",
@@ -60,7 +60,7 @@ class TestLccApiBackendRequired(TransactionComponentCase):
         collection = (
             self.env["lokavaluto.private.services"].with_user(stranger).browse(1)
         )
-        with collection.work_on("res.partner.backend") as work:
+        with collection.work_on("res.wallet") as work:
             service = work.component(usage="payment_request")
             ## As base_rest loads request parameters: unknown ones are dropped.
             params = ListPaymentRequestsParams.load(
