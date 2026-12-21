@@ -31,7 +31,7 @@ class TestTechnicalWalletAccess(ComchainTestCase):
                 "odoo_wallet_partner_id": self.old_odoo_partner.id,
             }
         )
-        Backend = self.env["res.partner.backend"]
+        Backend = self.env["res.wallet"]
         self.safe_wallet = self._technical_wallet(self.safe_partner, "0x5afe")
         self.odoo_wallet = self._technical_wallet(
             self.odoo_partner, "0x0d00", comchain_wallet_pwd="secret"
@@ -82,7 +82,7 @@ class TestTechnicalWalletAccess(ComchainTestCase):
             "comchain_wallet": f'"{addr} json"',
         }
         vals.update(kw)
-        return self.env["res.partner.backend"].create(vals)
+        return self.env["res.wallet"].create(vals)
 
     def _make_user_with_groups(self, login, *group_xmlids):
         return self.env["res.users"].create(
@@ -116,7 +116,7 @@ class TestTechnicalWalletAccess(ComchainTestCase):
         for label, user in self._restricted_users().items():
             with self.subTest(user=label):
                 Backend = (
-                    self.env["res.partner.backend"]
+                    self.env["res.wallet"]
                     .with_user(user)
                     .with_context(active_test=False)
                 )

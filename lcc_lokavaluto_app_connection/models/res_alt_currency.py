@@ -2,6 +2,7 @@ import logging
 from datetime import datetime
 
 from odoo import api, fields, models
+from odoo.exceptions import UserError, ValidationError
 
 _logger = logging.getLogger(__name__)
 
@@ -27,7 +28,18 @@ class AlternativeCurrency(models.Model):
     )  # You can find real type values in lcc_comchain_base and lcc_cyclos_base,
     uri = fields.Char("Currency URI", compute="_compute_currency_uri", store=True, tracking=True)
 
-    activate_automatic_topup = fields.Boolean("Activate Automatic Topup", tracking=True)
+    activate_automatic_topup = fields.Boolean(
+        "Activate Automatic Topup",
+        tracking=True,
+        help="Credit a paid top-up at once, without the approval of an "
+        "administrator. It can only be activated on a currency that has "
+        "everything its transaction engine needs for it.",
+    )
+    automatic_topup_issue = fields.Char(
+        "Automatic Topup Issue",
+        compute="_compute_automatic_topup_issue",
+        help="What prevents the automatic top-up from working on this currency.",
+    )
     currency_unit_product_id = fields.Many2one(
         "product.product",
         string="Currency Unit Product",
@@ -44,6 +56,37 @@ class AlternativeCurrency(models.Model):
         for cur in self:
             cur.uri = "%s://%s" % (cur.engine, cur.ident)
 
+    @api.depends("engine")
+    def _compute_automatic_topup_issue(self):
+        for currency in self:
+            issue = currency._get_automatic_topup_issue()
+            currency.automatic_topup_issue = (
+                issue and f"The automatic top-up cannot work: {issue}"
+            )
+
+    def _get_automatic_topup_issue(self):
+        """Return what prevents the automatic top-up on this currency, or False.
+
+        Each engine add-on tells what its own currencies need to credit a
+        paid top-up by themselves.
+        """
+        self.ensure_one()
+        return False
+
+    @api.constrains("engine", "activate_automatic_topup")
+    def _check_automatic_topup(self):
+        """Refuse the automatic top-up on a currency that cannot perform it."""
+        for currency in self:
+            if not currency.activate_automatic_topup:
+                continue
+            issue = currency._get_automatic_topup_issue()
+            if issue:
+                msg = (
+                    f"The automatic top-up cannot be activated on currency "
+                    f"{currency.name}: {issue}"
+                )
+                raise ValidationError(msg)
+
     def _search_active_wallets(self, domain=None):
         """Search active wallets on this currency with optional extra domain.
 
@@ -58,10 +101,98 @@ class AlternativeCurrency(models.Model):
         ]
         if domain:
             base_domain += domain
-        return self.env["res.partner.backend"].search(base_domain)
+        return self.env["res.wallet"].search(base_domain)
 
     def _safe_wallet_partners(self):
         return []
+
+    def _get_technical_wallet(self, partner, role):
+        """Return the single wallet that ``partner`` holds in this currency.
+
+        ``role`` names the wallet in error messages (e.g. "safe wallet").
+        Raise ``UserError`` when no partner is configured, or when the partner
+        has no wallet or several wallets in this currency. Archived wallets are
+        ignored. On a currency being edited in a form, the wallets are those
+        of the saved currency: a currency not saved yet has none.
+        """
+        self.ensure_one()
+        if not partner:
+            msg = f"No {role} partner is configured for currency {self.name}."
+            raise UserError(msg)
+        wallets = self.env["res.wallet"]
+        if self._origin:
+            wallets = wallets.search(
+                [
+                    ("partner_id", "=", partner.id),
+                    ("alt_currency_id", "=", self._origin.id),
+                ]
+            )
+        if not wallets:
+            msg = (
+                f"The {role} partner {partner.name} (id: {partner.id}) "
+                f"has no wallet in currency {self.name}."
+            )
+            raise UserError(msg)
+        if len(wallets) > 1:
+            msg = (
+                f"The {role} partner {partner.name} (id: {partner.id}) "
+                f"has several wallets in currency {self.name}: "
+                f"{', '.join(wallets.mapped('name'))}."
+            )
+            raise UserError(msg)
+        if wallets.status != "active":
+            _logger.warning(
+                "The %s %s of currency %s is not active (status: %s).",
+                role,
+                wallets.name,
+                self.name,
+                wallets.status,
+            )
+        return wallets
+
+    def _get_safe_wallet(self):
+        """Return the wallet holding this currency's reserve.
+
+        Each engine add-on overrides this for its own currencies.
+        """
+        self.ensure_one()
+        msg = f"Currency {self.name} has no safe wallet for engine {self.engine}."
+        raise UserError(msg)
+
+    def _technical_wallet_partners(self):
+        """Partners that may hold only one wallet in this currency.
+
+        Each engine add-on adds the partners of its technical wallets.
+        """
+        self.ensure_one()
+        return self.env["res.partner"]
+
+    def _check_technical_wallet_partners(self, partners=None):
+        """Refuse a technical partner holding several wallets in a currency.
+
+        Only check ``partners`` when given, so that one wallet change is not
+        refused because of another partner's existing configuration.
+        """
+        Wallet = self.env["res.wallet"]
+        for currency in self:
+            technical = currency._technical_wallet_partners()
+            if partners is not None:
+                technical &= partners
+            for partner in technical:
+                wallets = Wallet.search(
+                    [
+                        ("partner_id", "=", partner.id),
+                        ("alt_currency_id", "=", currency.id),
+                    ]
+                )
+                if len(wallets) > 1:
+                    msg = (
+                        f"Partner {partner.name} (id: {partner.id}) holds a "
+                        f"technical wallet of currency {currency.name} and "
+                        f"cannot have several wallets in it: "
+                        f"{', '.join(wallets.mapped('name'))}."
+                    )
+                    raise ValidationError(msg)
 
     def get_currency_json_data(self):
         """Return normalized currency's data"""
@@ -133,7 +264,7 @@ class AlternativeCurrency(models.Model):
 
             ## replace sender by wallet_id
 
-            wallet_ids = self.env["res.partner.backend"].search(
+            wallet_ids = self.env["res.wallet"].search(
                 [("name", "=", transaction["sender"])],
             )
             if len(wallet_ids) == 0:

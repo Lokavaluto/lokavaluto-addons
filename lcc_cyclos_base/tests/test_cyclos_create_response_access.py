@@ -30,7 +30,7 @@ class TestCyclosCreateResponseAccess(TransactionComponentCase):
             }
         )
         self.member = self._user("member", "base.group_portal")
-        self.wallet = self.env["res.partner.backend"].create(
+        self.wallet = self.env["res.wallet"].create(
             {
                 "name": "cyclos:777",
                 "alt_currency_id": self.currency.id,

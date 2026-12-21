@@ -9,7 +9,7 @@ from pyc3l.ApiHandling import APIError
 from odoo import api, fields, models
 
 from odoo.addons.lcc_lokavaluto_app_connection import tools
-from odoo.exceptions import MissingError
+from odoo.exceptions import MissingError, UserError
 
 
 pyc3l = Pyc3l()
@@ -22,10 +22,10 @@ KEYSTORE_GROUPS = (
 )
 
 
-class ResPartnerBackend(models.Model):
+class ResWallet(models.Model):
     """Add backend commom property for local currency"""
 
-    _inherit = "res.partner.backend"
+    _inherit = "res.wallet"
 
     comchain_id = fields.Char(string="Address", tracking=True)
     ## Not tracked: the chatter history would keep a copy of each keystore.
@@ -128,7 +128,7 @@ class ResPartnerBackend(models.Model):
     def write(self, vals):
         if vals.get("comchain_id"):
             vals["ident"] = vals.get("comchain_id")
-        return super(ResPartnerBackend, self).write(vals)
+        return super(ResWallet, self).write(vals)
 
     def _can_read_comchain_keys(self):
         """Whether the current user may receive this wallet's keys."""
@@ -162,6 +162,7 @@ class ResPartnerBackend(models.Model):
             data["accounts"].append(
                 {
                     **keys,
+                    "label": self.label or "",
                     "active": self.status == "active",
                     "status": self.status,
                     "is_topup_allowed": self.is_topup_allowed,
@@ -185,17 +186,17 @@ class ResPartnerBackend(models.Model):
                 if len(safe_wallet_profile_info) > 1:
                     raise ValueError("Safe partner has more than one public profile")
 
-                ## Safe wallet is configured and has a public profile
-                data["safe_wallet_recipient"] = safe_wallet_profile_info[0]
-
-                monujo_backends = (
-                    safe_wallet_partner.lcc_backend_ids._update_search_data(
-                        [self.alt_currency_id.uri]
-                    )
-                )
-                if len(monujo_backends) > 1:
-                    raise ValueError("Safe partner has more than one wallet")
-                data["safe_wallet_recipient"]["monujo_backends"] = monujo_backends
+                ## Safe wallet is configured and has a public profile. Login
+                ## must not fail on a configuration error: log it instead.
+                try:
+                    safe_wallet = self.alt_currency_id.sudo()._get_safe_wallet()
+                except UserError as e:
+                    _logger.error("Safe wallet recipient not sent: %s", e.args[0])
+                else:
+                    data["safe_wallet_recipient"] = safe_wallet_profile_info[0]
+                    data["safe_wallet_recipient"][
+                        "monujo_backends"
+                    ] = safe_wallet._update_search_data([self.alt_currency_id.uri])
 
             else:
                 _logger.error(
@@ -239,8 +240,14 @@ class ResPartnerBackend(models.Model):
         if self.type != "comchain":
             return res
 
-        # Get Odoo wallet
-        odoo_wallet = self.alt_currency_id.odoo_wallet_partner_id.lcc_backend_ids[0]
+        # Get the technical wallets of the currency
+        alt_currency = self.alt_currency_id
+        try:
+            odoo_wallet = alt_currency._get_odoo_wallet()
+            safe_wallet = alt_currency._get_safe_wallet()
+        except UserError as e:
+            _logger.error("Top-up of wallet %s not sent: %s", self.name, e.args[0])
+            return {"success": False, "response": "", "error": e.args[0]}
         try:
             comchain_odoo_wallet = pyc3l.Wallet.from_json(odoo_wallet.comchain_wallet)
         except Exception as e:
@@ -263,11 +270,10 @@ class ResPartnerBackend(models.Model):
             }
 
         # Send a transaction
-        alt_currency = self.alt_currency_id
         response = ""
         try:
             response = comchain_odoo_wallet.transferOnBehalfOf(
-                f"0x{alt_currency.safe_wallet_partner_id.lcc_backend_ids[0].comchain_id}",
+                f"0x{safe_wallet.comchain_id}",
                 f"0x{self.comchain_id}",
                 amount,
                 message_from=self.alt_currency_id.message_from,
