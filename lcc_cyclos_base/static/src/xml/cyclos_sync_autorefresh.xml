@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<templates xml:space="preserve">
+    <t t-name="lcc_cyclos_base.CyclosSyncAutoRefresh" owl="1">
+        <span t-if="props.value" class="o_cyclos_sync_autorefresh text-muted">
+            <i class="fa fa-refresh fa-spin me-1" role="img" aria-hidden="true"/>
+            Attempts are being built or sent: this page updates itself.
+        </span>
+    </t>
+</templates>

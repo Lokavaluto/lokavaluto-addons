@@ -1,0 +1,497 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+
+    <record id="cyclos_user_sync_line_view_tree" model="ir.ui.view">
+        <field name="name">cyclos.user.sync.line.view.tree</field>
+        <field name="model">cyclos.user.sync.line</field>
+        <field name="arch" type="xml">
+            <tree string="Field changes" create="0" edit="0" delete="0"
+                decoration-danger="action == 'empty'" decoration-muted="action == 'keep'">
+                <field name="holder_id" />
+                <field name="name" />
+                <field name="expression" />
+                <field name="cyclos_value" />
+                <field name="odoo_value" />
+                <field name="action" />
+                <field name="group_id" optional="hide" />
+                <field name="entry_state" optional="hide" />
+                <field name="plan_id" optional="hide" />
+            </tree>
+        </field>
+    </record>
+
+    <record id="cyclos_user_sync_line_view_form" model="ir.ui.view">
+        <field name="name">cyclos.user.sync.line.view.form</field>
+        <field name="model">cyclos.user.sync.line</field>
+        <field name="arch" type="xml">
+            <form string="Cyclos field change" create="0" edit="0" delete="0" duplicate="0">
+                <sheet>
+                    <div class="oe_title"><h1><field name="name" /></h1></div>
+                    <group>
+                        <group>
+                            <field name="holder_id" options="{'no_open': True}" />
+                            <field name="group_id" options="{'no_open': True}" />
+                            <field name="plan_id" />
+                        </group>
+                        <group>
+                            <field name="entry_state" />
+                            <field name="action" widget="badge"
+                                decoration-danger="action == 'empty'" decoration-muted="action == 'keep'" />
+                        </group>
+                    </group>
+                    <group>
+                        <field name="expression" />
+                        <field name="cyclos_value" />
+                        <field name="odoo_value" />
+                    </group>
+                </sheet>
+            </form>
+        </field>
+    </record>
+
+    <record id="cyclos_user_sync_line_view_search" model="ir.ui.view">
+        <field name="name">cyclos.user.sync.line.view.search</field>
+        <field name="model">cyclos.user.sync.line</field>
+        <field name="arch" type="xml">
+            <search string="Search field changes">
+                <field name="name" />
+                <field name="expression" />
+                <field name="action" />
+                <field name="holder_id" />
+                <field name="group_id" />
+                <field name="entry_state" />
+                <field name="plan_id" />
+                <filter name="empty" string="Empty" domain="[('action', '=', 'empty')]" />
+                <group expand="0" string="Group By">
+                    <filter name="group_action" string="Action" context="{'group_by': 'action'}" />
+                    <filter name="group_field" string="Cyclos field" context="{'group_by': 'name'}" />
+                    <filter name="group_holder" string="Holder" context="{'group_by': 'holder_id'}" />
+                    <filter name="group_cyclos" string="Cyclos group" context="{'group_by': 'group_id'}" />
+                    <filter name="group_state" string="Entry state" context="{'group_by': 'entry_state'}" />
+                    <filter name="group_plan" string="Plan" context="{'group_by': 'plan_id'}" />
+                </group>
+            </search>
+        </field>
+    </record>
+
+    <record id="action_cyclos_user_sync_line" model="ir.actions.act_window">
+        <field name="name">Cyclos field changes</field>
+        <field name="res_model">cyclos.user.sync.line</field>
+        <field name="view_mode">tree,form</field>
+        <field name="search_view_id" ref="cyclos_user_sync_line_view_search" />
+        <field name="help" type="html">
+            <p class="o_view_nocontent_empty_folder">No Cyclos field changes to show.</p>
+        </field>
+    </record>
+
+    <record id="action_cyclos_user_sync_plan_lines" model="ir.actions.act_window">
+        <field name="name">Cyclos field changes</field>
+        <field name="res_model">cyclos.user.sync.line</field>
+        <field name="view_mode">tree,form</field>
+        <field name="search_view_id" ref="cyclos_user_sync_line_view_search" />
+        <field name="domain">[('plan_id', '=', active_id)]</field>
+        <field name="help" type="html">
+            <p class="o_view_nocontent_empty_folder">No Cyclos field changes to show.</p>
+        </field>
+    </record>
+
+    <record id="cyclos_user_sync_entry_view_tree" model="ir.ui.view">
+        <field name="name">cyclos.user.sync.entry.view.tree</field>
+        <field name="model">cyclos.user.sync.entry</field>
+        <field name="arch" type="xml">
+            <tree string="Cyclos plan entries" create="0" edit="0" delete="0" default_order="id desc">
+                <field name="create_date" />
+                <field name="holder_id" />
+                <field name="group_id" />
+                <field name="state" widget="badge"
+                    decoration-info="state == 'sending'"
+                    decoration-success="state == 'applied'"
+                    decoration-warning="state in ('partial', 'uncertain')"
+                    decoration-danger="state in ('refused', 'mismatch', 'failed', 'missing')" />
+                <field name="change_count" sum="Total changes" />
+                <field name="error" />
+                <field name="plan_id" />
+            </tree>
+        </field>
+    </record>
+
+    <record id="cyclos_user_sync_entry_view_form" model="ir.ui.view">
+        <field name="name">cyclos.user.sync.entry.view.form</field>
+        <field name="model">cyclos.user.sync.entry</field>
+        <field name="arch" type="xml">
+            <form string="Cyclos plan entry" create="0" edit="0" delete="0" duplicate="0">
+                <sheet>
+                    <div class="oe_title"><h1><field name="holder_id" options="{'no_open': True}" /></h1></div>
+                    <group>
+                        <group>
+                            <field name="wallet_id" />
+                            <field name="group_id" options="{'no_open': True}" />
+                        </group>
+                        <group>
+                            <field name="plan_id" />
+                            <field name="direction" invisible="1" />
+                            <field name="state" widget="badge"
+                                decoration-info="state == 'sending'"
+                                decoration-success="state == 'applied'"
+                                decoration-warning="state in ('partial', 'uncertain')"
+                                decoration-danger="state in ('refused', 'mismatch', 'failed')" />
+                        </group>
+                    </group>
+                    <div class="alert alert-warning" role="alert" attrs="{'invisible': [('error', '=', False)]}">
+                        <field name="error" nolabel="1" />
+                    </div>
+                    <group string="Mappings skipped for this wallet" attrs="{'invisible': [('import_notes', '=', False)]}">
+                        <field name="import_notes" nolabel="1" colspan="2" />
+                    </group>
+                    <notebook>
+                        <page name="changes" string="Field changes">
+                            <field name="line_ids" readonly="1" nolabel="1">
+                                <tree create="0" edit="0" delete="0"
+                                    decoration-danger="action == 'empty'" decoration-muted="action == 'keep'">
+                                    <field name="name" />
+                                    <field name="expression" />
+                                    <field name="cyclos_value" />
+                                    <field name="odoo_value" />
+                                    <field name="action" />
+                                </tree>
+                            </field>
+                        </page>
+                        <page name="technical" string="Technical">
+                            <group string="Stored requests" attrs="{'invisible': [('direction', '!=', 'export')]}">
+                                <field name="accepted_count" />
+                                <field name="requests_text" nolabel="1" colspan="2" class="font-monospace"
+                                    placeholder="No HTTP requests stored." />
+                            </group>
+                            <group string="Stored Odoo field changes" attrs="{'invisible': [('direction', '!=', 'import')]}">
+                                <field name="written_count" />
+                                <field name="odoo_writes_text" nolabel="1" colspan="2" class="font-monospace"
+                                    placeholder="No Odoo writes stored." />
+                            </group>
+                        </page>
+                    </notebook>
+                </sheet>
+            </form>
+        </field>
+    </record>
+
+    <record id="cyclos_user_sync_entry_view_search" model="ir.ui.view">
+        <field name="name">cyclos.user.sync.entry.view.search</field>
+        <field name="model">cyclos.user.sync.entry</field>
+        <field name="arch" type="xml">
+            <search string="Search Cyclos plan entries">
+                <field name="state" />
+                <field name="holder_id" />
+                <!-- Use text inputs rather than a relational picker for the two line searches. -->
+                <field name="remote_id" string="Cyclos field" filter_domain="[('line_ids.name', 'ilike', self)]" />
+                <field name="values_snapshot" string="Odoo expression" filter_domain="[('line_ids.expression', 'ilike', self)]" />
+                <field name="group_id" />
+                <field name="plan_id" />
+                <filter name="problems" string="Needs attention"
+                    domain="[('state', 'in', ['refused', 'mismatch', 'failed', 'partial', 'uncertain', 'missing'])]" />
+                <group expand="0" string="Group By">
+                    <filter name="group_state" string="State" context="{'group_by': 'state'}" />
+                    <filter name="group_holder" string="Holder" context="{'group_by': 'holder_id'}" />
+                    <filter name="group_cyclos" string="Cyclos group" context="{'group_by': 'group_id'}" />
+                    <filter name="group_plan" string="Plan" context="{'group_by': 'plan_id'}" />
+                </group>
+            </search>
+        </field>
+    </record>
+
+    <record id="action_cyclos_user_sync_entry" model="ir.actions.act_window">
+        <field name="name">Cyclos plan entries</field>
+        <field name="res_model">cyclos.user.sync.entry</field>
+        <field name="view_mode">tree,form</field>
+        <field name="search_view_id" ref="cyclos_user_sync_entry_view_search" />
+        <field name="help" type="html">
+            <p class="o_view_nocontent_empty_folder">No Cyclos plan entries to show.</p>
+        </field>
+    </record>
+
+    <record id="action_cyclos_user_sync_wallet_entries" model="ir.actions.act_window">
+        <field name="name">Cyclos plan entries</field>
+        <field name="res_model">cyclos.user.sync.entry</field>
+        <field name="view_mode">tree,form</field>
+        <field name="search_view_id" ref="cyclos_user_sync_entry_view_search" />
+        <field name="domain">[('wallet_id', '=', active_id)]</field>
+        <field name="help" type="html">
+            <p class="o_view_nocontent_empty_folder">No Cyclos plan entries to show.</p>
+        </field>
+    </record>
+
+    <record id="cyclos_user_sync_preview_view_form" model="ir.ui.view">
+        <field name="name">cyclos.user.sync.preview.form</field>
+        <field name="model">cyclos.user.sync.preview</field>
+        <field name="arch" type="xml">
+            <form string="Preview" create="0" edit="0" delete="0" duplicate="0">
+                <header>
+                    <field name="can_apply" invisible="1" />
+                    <field name="state" widget="statusbar" statusbar_visible="reading,ready,applying,done" />
+                </header>
+                <sheet>
+                    <div class="oe_title"><h1><field name="plan_id" /></h1></div>
+                    <field name="in_progress" widget="cyclos_sync_autorefresh" nolabel="1" />
+                    <field name="direction" invisible="1" />
+                    <p class="alert alert-info" role="status" attrs="{'invisible': [('direction', '!=', 'export')]}">
+                        Applying this plan writes to Cyclos. It does not import profile values into Odoo.
+                    </p>
+                    <p class="alert alert-info" role="status" attrs="{'invisible': [('direction', '!=', 'import')]}">
+                        Applying this plan writes to Odoo. It does not write to Cyclos.
+                    </p>
+                    <group col="6">
+                        <group string="Progress">
+                            <field name="pending_count" />
+                            <field name="ready_count" />
+                            <field name="unchanged_count" />
+                            <field name="changed_count" />
+                        </group>
+                        <group string="Entries needing attention">
+                            <field name="refused_count" />
+                            <field name="missing_count" />
+                            <field name="failed_count" />
+                        </group>
+                        <group string="Fields">
+                            <field name="fill_count" />
+                            <field name="replace_count" />
+                            <field name="empty_count" />
+                            <field name="keep_count" />
+                        </group>
+                    </group>
+                    <group string="Mappings not imported" attrs="{'invisible': [('direction', '!=', 'import')]}">
+                        <field name="import_notes" nolabel="1" />
+                    </group>
+                    <notebook>
+                        <page string="Wallets">
+                            <field name="entry_ids" nolabel="1" readonly="1">
+                                <tree create="0" edit="0" delete="0">
+                                    <field name="wallet_id" />
+                                    <field name="holder_id" />
+                                    <field name="group_name" />
+                                    <field name="state" widget="badge" />
+                                    <field name="change_count" />
+                                    <field name="error" />
+                                    <field name="import_notes" optional="hide" />
+                                    <field name="log_id" />
+                                </tree>
+                            </field>
+                        </page>
+                        <page string="Field changes">
+                            <field name="line_ids" nolabel="1" readonly="1">
+                                <tree create="0" edit="0" delete="0" decoration-danger="action == 'empty'" decoration-muted="action == 'keep'">
+                                    <field name="holder_id" />
+                                    <field name="name" />
+                                    <field name="expression" />
+                                    <field name="cyclos_value" />
+                                    <field name="odoo_value" />
+                                    <field name="action" />
+                                </tree>
+                            </field>
+                        </page>
+                    </notebook>
+                </sheet>
+                <footer>
+                    <button name="action_apply" type="object" string="Apply" class="btn-primary"
+                        confirm="Apply the changes shown in this preview?"
+                        attrs="{'invisible': [('can_apply', '=', False)]}" />
+                    <button name="action_close" type="object" string="Close" class="btn-secondary"
+                        attrs="{'invisible': [('state', '=', 'applying')]}" />
+                </footer>
+            </form>
+        </field>
+    </record>
+
+    <record id="cyclos_user_sync_view_tree" model="ir.ui.view">
+        <field name="name">cyclos.user.sync.view.tree</field>
+        <field name="model">cyclos.user.sync</field>
+        <field name="arch" type="xml">
+            <tree string="Cyclos synchronization plans" create="1" edit="0" delete="1" default_order="id desc">
+                <field name="plan_title" />
+                <field name="currency_id" />
+                <field name="direction" />
+                <field name="automatic" />
+                <field name="created_by_id" />
+                <field name="created_on" />
+            </tree>
+        </field>
+    </record>
+
+    <record id="cyclos_user_sync_view_form" model="ir.ui.view">
+        <field name="name">cyclos.user.sync.view.form</field>
+        <field name="model">cyclos.user.sync</field>
+        <field name="arch" type="xml">
+            <form string="Cyclos synchronization plan" create="1" edit="1" delete="1" duplicate="1">
+                <header>
+                    <button name="action_preview" type="object" string="Preview" class="oe_highlight"
+                        attrs="{'invisible': [('id', '=', False)]}" />
+                    <button name="action_suspend" type="object" string="Suspend automatic export"
+                        groups="base.group_system" attrs="{'invisible': ['|', ('id', '=', False), ('automatic', '=', False)]}" />
+                    <button name="action_blocked_wallets" type="object" string="Blocked wallets"
+                        groups="base.group_system" attrs="{'invisible': ['|', ('id', '=', False), ('automatic', '=', False)]}" />
+                    <button name="action_attention_entries" type="object" string="Review entries needing attention"
+                        attrs="{'invisible': [('id', '=', False)]}" />
+                    <button name="action_copy_mapping" type="object" string="Copy mapping" groups="base.group_system"
+                        attrs="{'invisible': [('id', '=', False)]}" />
+                </header>
+                <sheet>
+                    <div class="oe_title">
+                        <h1>
+                            <field name="name" placeholder="Name this plan" />
+                        </h1>
+                    </div>
+                    <field name="automatic" invisible="1" />
+                    <field name="currency_imposed" invisible="1" />
+                    <group>
+                        <group>
+                            <field name="currency_id" force_save="1" options="{'no_create': True}"
+                                attrs="{'readonly': ['|', ('id', '!=', False), ('currency_imposed', '=', True)]}" />
+                            <field name="direction" attrs="{'readonly': [('id', '!=', False)]}" />
+                            <field name="mapping_id" options="{'no_create': True}" groups="base.group_system" />
+                            <field name="mapping_id" options="{'no_create': True}" groups="!base.group_system"
+                                attrs="{'readonly': [('automatic', '=', True)]}" />
+                        </group>
+                        <group>
+                            <field name="never_empty" />
+                            <field name="automatic" groups="base.group_system"
+                                attrs="{'invisible': [('direction', '=', 'import')]}" />
+                            <field name="sequence" attrs="{'invisible': [('automatic', '=', False)]}" />
+                            <field name="wallet_limit" />
+                            <field name="drain" attrs="{'invisible': [('automatic', '=', False)]}" />
+                        </group>
+                    </group>
+                    <group>
+                        <field name="wallet_domain" widget="domain" options='{"model": "res.partner.backend"}' />
+                    </group>
+                    <group col="6" attrs="{'invisible': [('id', '=', False)]}">
+                        <field name="created_by_id" options="{'no_open': True}" />
+                        <field name="created_on" />
+                    </group>
+                    <group string="Entries needing attention" col="6" attrs="{'invisible': [('id', '=', False)]}">
+                            <field name="refused_count" />
+                            <field name="mismatch_count" />
+                            <field name="failed_count" />
+                            <field name="partial_count" />
+                             <field name="uncertain_count" />
+                             <field name="missing_count" />
+                    </group>
+                    <notebook attrs="{'invisible': [('id', '=', False)]}">
+                        <page name="users" string="Attempts">
+                            <field name="entry_ids" readonly="1" nolabel="1">
+                                <tree create="0" edit="0" delete="0">
+                                    <field name="holder_id" />
+                                    <field name="group_id" />
+                                    <field name="state" widget="badge"
+                                        decoration-info="state == 'sending'"
+                                        decoration-success="state == 'applied'"
+                                        decoration-warning="state in ('partial', 'uncertain')"
+                                        decoration-danger="state in ('refused', 'mismatch', 'failed')" />
+                                    <field name="change_count" sum="Total changes" />
+                                    <field name="error" />
+                                </tree>
+                            </field>
+                        </page>
+                        <page name="changes" string="Field details">
+                            <button name="%(action_cyclos_user_sync_plan_lines)d" type="action"
+                                string="Open field changes list" class="btn-secondary mb-2" />
+                            <field name="line_ids" readonly="1" nolabel="1">
+                                <tree create="0" edit="0" delete="0"
+                                    decoration-danger="action == 'empty'" decoration-muted="action == 'keep'">
+                                    <field name="holder_id" />
+                                    <field name="name" />
+                                    <field name="expression" />
+                                    <field name="cyclos_value" />
+                                    <field name="odoo_value" />
+                                    <field name="action" />
+                                </tree>
+                            </field>
+                        </page>
+                    </notebook>
+                </sheet>
+                <div class="oe_chatter">
+                    <field name="message_follower_ids" attrs="{'readonly': [('id', '=', False)]}" />
+                    <field name="activity_ids" attrs="{'readonly': [('id', '=', False)]}" />
+                    <field name="message_ids" attrs="{'readonly': [('id', '=', False)]}" />
+                </div>
+            </form>
+        </field>
+    </record>
+
+    <record id="cyclos_user_sync_view_search" model="ir.ui.view">
+        <field name="name">cyclos.user.sync.view.search</field>
+        <field name="model">cyclos.user.sync</field>
+        <field name="arch" type="xml">
+            <search string="Search Cyclos synchronization plans">
+                <field name="currency_id" />
+                <field name="direction" />
+                <field name="create_uid" string="Created by" />
+                <filter name="exports" string="Exports" domain="[('direction', '=', 'export')]" />
+                 <filter name="imports" string="Imports" domain="[('direction', '=', 'import')]" />
+                 <separator />
+                 <filter name="automatic" string="Automatic" domain="[('automatic', '=', True)]" />
+                <group expand="0" string="Group By">
+                    <filter name="group_direction" string="Direction" context="{'group_by': 'direction'}" />
+                    <filter name="group_currency" string="Currency" context="{'group_by': 'currency_id'}" />
+                    <filter name="group_creator" string="Created by" context="{'group_by': 'create_uid'}" />
+                </group>
+            </search>
+        </field>
+    </record>
+
+    <record id="action_cyclos_user_sync" model="ir.actions.act_window">
+        <field name="name">Cyclos synchronization plans</field>
+        <field name="res_model">cyclos.user.sync</field>
+        <field name="view_mode">tree,form</field>
+        <field name="search_view_id" ref="cyclos_user_sync_view_search" />
+        <field name="help" type="html">
+            <p class="o_view_nocontent_empty_folder">No Cyclos synchronization plans to show.</p>
+            <p>Choose New to create a synchronization plan.</p>
+        </field>
+    </record>
+
+    <record id="action_cyclos_user_sync_currency_plans" model="ir.actions.act_window">
+        <field name="name">Cyclos synchronization plans</field>
+        <field name="res_model">cyclos.user.sync</field>
+        <field name="view_mode">tree,form</field>
+        <field name="search_view_id" ref="cyclos_user_sync_view_search" />
+        <field name="domain">[('currency_id', '=', active_id)]</field>
+        <field name="context">{'default_currency_id': active_id}</field>
+        <field name="help" type="html">
+            <p class="o_view_nocontent_empty_folder">No Cyclos synchronization plans to show.</p>
+            <p>Choose New to create a synchronization plan.</p>
+        </field>
+    </record>
+
+    <menuitem id="menu_cyclos_user_sync" name="Cyclos synchronization plans"
+        parent="lcc_lokavaluto_app_connection.menu_config_digital_currency"
+        action="action_cyclos_user_sync" sequence="20"
+        groups="lcc_lokavaluto_app_connection.group_wallet_accounts_manager,base.group_system" />
+
+    <record id="action_cyclos_user_sync_new" model="ir.actions.act_window">
+        <field name="name">Create a synchronization plan</field>
+        <field name="res_model">cyclos.user.sync</field>
+        <field name="view_mode">form</field>
+        <field name="view_id" ref="cyclos_user_sync_view_form" />
+    </record>
+
+    <record id="action_cyclos_user_sync_wallets" model="ir.actions.server">
+        <field name="name">Create a Cyclos plan</field>
+        <field name="model_id" ref="lcc_lokavaluto_app_connection.model_res_partner_backend" />
+        <field name="binding_model_id" ref="lcc_lokavaluto_app_connection.model_res_partner_backend" />
+        <field name="binding_view_types">list</field>
+        <field name="groups_id" eval="[(6, 0, [ref('base.group_system'), ref('lcc_lokavaluto_app_connection.group_wallet_accounts_manager')])]" />
+        <field name="state">code</field>
+        <field name="code">action = (records or model).action_create_cyclos_plan()</field>
+    </record>
+
+    <!-- The form has Odoo's standard Duplicate; the list needs a multi-record action. -->
+    <record id="action_cyclos_sync_duplicate" model="ir.actions.server">
+        <field name="name">Duplicate</field>
+        <field name="model_id" ref="model_cyclos_user_sync" />
+        <field name="binding_model_id" ref="model_cyclos_user_sync" />
+        <field name="binding_view_types">list</field>
+        <field name="state">code</field>
+        <field name="code">selection = records or record
+if selection:
+    action = selection.action_duplicate()</field>
+    </record>
+
+</odoo>

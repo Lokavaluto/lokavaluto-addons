@@ -7,14 +7,97 @@
 	<field name="inherit_id"
             ref="lcc_lokavaluto_app_connection.res_alt_currency_view_form" />
         <field name="arch" type="xml">
+            <xpath expr="//sheet/widget[@name='web_ribbon']" position="before">
+              <div class="oe_button_box" name="button_box">
+                <button name="action_cyclos_sync_journal" type="object"
+                    class="oe_stat_button" icon="fa-book"
+                    groups="lcc_lokavaluto_app_connection.group_wallet_accounts_manager,base.group_system"
+                    attrs="{'invisible': ['|', ('engine', '!=', 'cyclos'), ('id', '=', False)]}">
+                  <field name="cyclos_sync_journal_count" widget="statinfo" />
+                </button>
+              </div>
+            </xpath>
             <xpath expr="//sheet" position="inside">
-              <group name="cyclos" string="Cyclos specific parameters" attrs="{'invisible': [('engine', '!=', 'cyclos')]}">
-		<field name="cyclos_server_url" />
-		<field name="cyclos_server_login" />
-		<field name="cyclos_server_password" password="True" />
-		<field name="cyclos_debit_wallet_partner" />
-		<field name="cyclos_date_last_reconversion_check" />
-              </group>
+              <notebook attrs="{'invisible': [('engine', '!=', 'cyclos')]}">
+                <page name="cyclos" string="Cyclos">
+                  <group name="cyclos" string="Cyclos specific parameters">
+                    <field name="cyclos_server_url" />
+                    <field name="cyclos_server_login" />
+                    <field name="cyclos_server_principal_type" placeholder="username" />
+                    <field name="cyclos_server_password" password="True" />
+                    <field name="cyclos_debit_wallet_partner" />
+                    <field name="cyclos_credit_payment_type_user" attrs="{'required': [('engine', '=', 'cyclos')]}" />
+                    <field name="cyclos_credit_payment_type_pro" attrs="{'required': [('engine', '=', 'cyclos')]}" />
+                    <field name="cyclos_reconversion_account_type" attrs="{'required': [('engine', '=', 'cyclos')]}" />
+                    <field name="cyclos_password_type" attrs="{'required': [('engine', '=', 'cyclos')]}" />
+                    <field name="cyclos_web_url" placeholder="https://cyclos.example.org" />
+                    <field name="cyclos_password_setup_return_page" placeholder="odooRedirect" />
+                    <field name="cyclos_date_last_reconversion_check" />
+                  </group>
+                  <group name="cyclos_groups" string="Cyclos groups">
+                    <field name="cyclos_group_ids" nolabel="1" colspan="2">
+                      <tree editable="bottom">
+                        <field name="name" />
+                        <field name="internal_name" />
+                        <field name="cyclos_id" />
+                      </tree>
+                    </field>
+                    <button name="cyclos_load_groups" type="object"
+                        string="Load groups from Cyclos" class="btn-secondary"
+                        colspan="2"
+                        attrs="{'invisible': [('id', '=', False)]}" />
+                  </group>
+                  <group name="cyclos_group_rules" string="Cyclos groups of new wallets">
+                    <field name="cyclos_group_rule_ids" nolabel="1" colspan="2"
+                        context="{'active_test': False, 'default_alt_currency_id': id}" />
+                    <button name="%(lcc_cyclos_base.action_cyclos_group_rule_preview)d"
+                        type="action" string="Preview the group of a holder"
+                        class="btn-secondary" colspan="2"
+                        context="{'default_alt_currency_id': id}"
+                        attrs="{'invisible': [('id', '=', False)]}" />
+                  </group>
+                </page>
+                <page name="cyclos_user_fields" string="Cyclos user fields">
+                  <group groups="base.group_user">
+                    <field name="cyclos_user_mapping_id" options="{'no_create': True, 'no_open': True}" />
+                  </group>
+                  <field name="cyclos_sync_running" invisible="1" />
+                  <group attrs="{'invisible': [('cyclos_sync_running', '=', False)]}">
+                    <field name="cyclos_user_paths" />
+                  </group>
+                  <div class="alert alert-info o_cyclos_no_running_plan" role="status"
+                      attrs="{'invisible': [('cyclos_sync_running', '=', True)]}">
+                    No automatic plan is running for this currency: Odoo does not send any change to Cyclos by itself.
+                  </div>
+                  <button name="%(action_cyclos_user_mapping)d" type="action"
+                      string="Mappings" class="btn-secondary" groups="base.group_user"
+                      context="{'search_default_currency_id': id, 'default_currency_id': id}"
+                      attrs="{'invisible': [('id', '=', False)]}" />
+                  <button name="%(action_cyclos_user_sync_currency_plans)d" type="action"
+                      string="Plans" class="btn-secondary"
+                      groups="lcc_lokavaluto_app_connection.group_wallet_accounts_manager,base.group_system"
+                      attrs="{'invisible': [('id', '=', False)]}" />
+                  <button name="%(action_cyclos_user_sync_new)d" type="action"
+                      string="Create a plan" class="btn-secondary"
+                      groups="lcc_lokavaluto_app_connection.group_wallet_accounts_manager,base.group_system"
+                      context="{'default_currency_id': id}"
+                      attrs="{'invisible': [('id', '=', False)]}" />
+                  <group string="Synchronization journal retention" groups="base.group_system">
+                    <group>
+                      <field name="cyclos_sync_retention_days" />
+                      <field name="cyclos_sync_retention_line_limit" />
+                    </group>
+                    <group>
+                      <field name="cyclos_sync_retention_entries" />
+                      <field name="cyclos_sync_retention_lines" />
+                      <field name="cyclos_sync_retention_size_mb" />
+                      <field name="cyclos_sync_retention_oldest" />
+                      <field name="cyclos_sync_retention_lines_per_day" />
+                      <field name="cyclos_sync_retention_projected_mb" />
+                    </group>
+                  </group>
+                </page>
+              </notebook>
             </xpath>
         </field>
     </record>

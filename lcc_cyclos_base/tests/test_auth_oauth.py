@@ -1,10 +1,17 @@
+import re
+from datetime import timedelta
+from unittest.mock import patch
+
+from odoo import fields
 from odoo.addons.component.tests.common import TransactionComponentCase
+from odoo.addons.mail.tests.common import MockEmail
 from odoo.exceptions import AccessDenied
 
 
-class TestCyclosAuthOauth(TransactionComponentCase):
-    """Cyclos OAuth login: e-mail reconciliation + ``res.partner.backend``
-    creation, with fail-loud preconditions (RAF of lok/2631)."""
+class TestCyclosAuthOauth(TransactionComponentCase, MockEmail):
+    """Cyclos OAuth login: reconciliation by Cyclos wallet or by e-mail
+    confirmation, ``res.partner.backend`` creation, with fail-loud
+    preconditions (RAF of lok/2631)."""
 
     def setUp(self):
         super().setUp()
@@ -183,40 +190,172 @@ class TestCyclosAuthOauth(TransactionComponentCase):
                 self.provider.id, oauth_data, dict(self.params)
             )
 
-    # --- reconciliation by e-mail ------------------------------------------
+    # --- e-mail match: confirmation by e-mail ------------------------------
+    #
+    # Anybody may put any e-mail on their Cyclos profile: a Cyclos login
+    # whose e-mail is that of an Odoo account (a user, or a contact without
+    # user) links nothing and logs nobody in. Odoo e-mails that address a
+    # link; followed in the browser that tried to log in, within the hour,
+    # it binds the Cyclos account to the contact, and the next Cyclos
+    # login enters the account.
 
-    def test_reconcile_links_existing_user_by_email(self):
-        existing = self.ResUsers.create(
+    def _alice_user(self):
+        return self.ResUsers.create(
             {
                 "name": "Alice Existing",
                 "login": "alice@example.test",
                 "email": "alice@example.test",
             }
         )
-        self.assertFalse(existing.oauth_uid)
 
-        login = self.ResUsers._auth_oauth_signin(
-            self.provider.id, dict(self.oauth_data), dict(self.params)
+    def _browser(self, key="browser-1"):
+        """Act as the browser whose Odoo session holds ``key``."""
+        return patch.object(
+            type(self.env["cyclos.link.request"]),
+            "_cyclos_browser_key",
+            autospec=True,
+            return_value=key,
         )
 
-        self.assertEqual(login, existing.login)
-        existing.invalidate_recordset()
-        self.assertEqual(existing.oauth_uid, self.cyclos_uid)
-        self.assertEqual(existing.oauth_provider_id, self.provider)
+    def _link_requests(self, partner):
+        return (
+            self.env["cyclos.link.request"]
+            .sudo()
+            .search([("partner_id", "=", partner.id)])
+        )
+
+    def _cyclos_wallets(self, partner):
+        return self.ResPartnerBackend.search(
+            [("partner_id", "=", partner.id), ("type", "=", "cyclos")]
+        )
+
+    def _sent_link_token(self):
+        """Token of the confirmation link of the only e-mail sent."""
+        self.assertEqual(len(self._mails), 1)
+        match = re.search(r"/cyclos/link/([\w-]+)", self._mails[0]["body"])
+        self.assertTrue(match, "no confirmation link in the e-mail")
+        return match.group(1)
+
+    def _refused_signin(self, claims):
+        """Log in with Cyclos, expecting a refusal, and keep what Odoo
+        recorded: the login controller catches the refusal without
+        rolling back, where ``assertRaises`` would."""
+        try:
+            self._signin(claims)
+        except AccessDenied:
+            return
+        self.fail("The Cyclos login was not refused.")
+
+    def _ask_confirmation(self, email="alice@example.test"):
+        """Log in with Cyclos with ``email``, which Odoo knows: return the
+        token of the link Odoo e-mails."""
+        with self._browser(), self.mock_mail_gateway():
+            self._refused_signin(self._claims(email=email))
+            return self._sent_link_token()
+
+    def _confirm(self, token, browser="browser-1"):
+        return self.env["cyclos.link.request"].sudo()._cyclos_confirm(
+            token, browser
+        )
+
+    def test_email_of_user_asks_confirmation(self):
+        user = self._alice_user()
+
+        with self._browser(), self.mock_mail_gateway():
+            self._refused_signin(self._claims(email="alice@example.test"))
+            self._sent_link_token()
+            self.assertIn("alice@example.test", " ".join(self._mails[0]["email_to"]))
+
+        user.invalidate_recordset()
+        self.assertFalse(user.oauth_uid)
+        self.assertFalse(self._cyclos_wallets(user.partner_id))
         self.assertEqual(
-            self.ResUsers.search_count([("login", "=", "alice@example.test")]),
-            1,
+            self._link_requests(user.partner_id).cyclos_id, self.cyclos_uid
         )
-        # backend created for the reconciled user.
-        backend = self.ResPartnerBackend.search(
-            [
-                ("partner_id", "=", existing.partner_id.id),
-                ("type", "=", "cyclos"),
-                ("alt_currency_id", "=", self.cyclos_currency.id),
-                ("cyclos_id", "=", self.cyclos_uid),
-            ]
+
+    def test_email_of_contact_asks_confirmation(self):
+        partner = self.ResPartner.create(
+            {"name": "Norbert NoUser", "email": "alice@example.test"}
         )
-        self.assertEqual(len(backend), 1)
+
+        self._ask_confirmation()
+
+        self.assertFalse(partner.with_context(active_test=False).user_ids)
+        self.assertEqual(self._link_requests(partner).cyclos_id, self.cyclos_uid)
+
+    def test_confirmed_link_lets_the_cyclos_login_in(self):
+        user = self._alice_user()
+        token = self._ask_confirmation()
+
+        self.assertEqual(self._confirm(token), "done")
+
+        login = self._signin(self._claims(email="alice@example.test"))
+        self.assertEqual(login, user.login)
+        user.invalidate_recordset()
+        self.assertEqual(user.oauth_uid, self.cyclos_uid)
+
+    def test_confirmed_link_creates_the_user_on_the_contact(self):
+        partner = self.ResPartner.create(
+            {"name": "Norbert NoUser", "email": "alice@example.test"}
+        )
+        self._confirm(self._ask_confirmation())
+
+        login = self._signin(self._claims(email="alice@example.test"))
+
+        self.assertEqual(
+            self.ResUsers.search([("login", "=", login)]).partner_id, partner
+        )
+
+    def test_expired_link_binds_nothing(self):
+        user = self._alice_user()
+        token = self._ask_confirmation()
+        self._link_requests(user.partner_id).expiration = (
+            fields.Datetime.now() - timedelta(seconds=1)
+        )
+
+        self.assertEqual(self._confirm(token), "invalid")
+        self.assertFalse(self._cyclos_wallets(user.partner_id))
+
+    def test_link_works_once(self):
+        self._alice_user()
+        token = self._ask_confirmation()
+        self._confirm(token)
+
+        self.assertEqual(self._confirm(token), "invalid")
+
+    def test_link_refused_once_the_address_changed(self):
+        user = self._alice_user()
+        token = self._ask_confirmation()
+        user.write(
+            {"login": "alice-new@example.test", "email": "alice-new@example.test"}
+        )
+
+        self.assertEqual(self._confirm(token), "invalid")
+        self.assertFalse(self._cyclos_wallets(user.partner_id))
+
+    def test_at_most_three_emails_per_hour(self):
+        self._alice_user()
+
+        with self._browser(), self.mock_mail_gateway():
+            for _attempt in range(4):
+                self._refused_signin(self._claims(email="alice@example.test"))
+            self.assertEqual(len(self._mails), 3)
+
+    def _allow_free_signup(self):
+        self.env["ir.config_parameter"].sudo().set_param(
+            "auth_signup.invitation_scope", "b2c"
+        )
+        ## ``website`` takes the scope from the website instead.
+        if "website" in self.env:
+            self.env["website"].search([]).auth_signup_uninvited = "b2c"
+
+    def test_unknown_email_creates_a_user(self):
+        self._allow_free_signup()
+
+        login = self._signin(self._claims(email="newcomer@example.test"))
+
+        user = self.ResUsers.search([("login", "=", login)])
+        self.assertEqual(user.oauth_uid, self.cyclos_uid)
 
     def test_already_linked_user_is_reused(self):
         linked = self.ResUsers.create(
@@ -243,36 +382,7 @@ class TestCyclosAuthOauth(TransactionComponentCase):
         linked.invalidate_recordset()
         self.assertEqual(linked.oauth_access_token, "tok-abc")
 
-    # --- reconciliation with a pre-existing partner -------------------------
-
-    def test_user_created_on_preexisting_partner(self):
-        # A partner exists with the Cyclos e-mail but has NO user (e.g. a
-        # member without a login): the new user must be attached to that
-        # partner, not duplicate it.
-        partner = self.ResPartner.create(
-            {"name": "Norbert NoUser", "email": "alice@example.test"}
-        )
-        partners_before = self.ResPartner.search_count([])
-
-        login = self.ResUsers._auth_oauth_signin(
-            self.provider.id, dict(self.oauth_data), dict(self.params)
-        )
-
-        user = self.ResUsers.search([("login", "=", login)])
-        self.assertEqual(len(user), 1)
-        # attached to the pre-existing partner, no new partner created.
-        self.assertEqual(user.partner_id, partner)
-        self.assertEqual(self.ResPartner.search_count([]), partners_before)
-        # oauth identity linked + wallet backend on that same partner.
-        self.assertEqual(user.oauth_uid, self.cyclos_uid)
-        backend = self.ResPartnerBackend.search(
-            [
-                ("partner_id", "=", partner.id),
-                ("type", "=", "cyclos"),
-                ("cyclos_id", "=", self.cyclos_uid),
-            ]
-        )
-        self.assertEqual(len(backend), 1)
+    # --- contact found by e-mail --------------------------------------------
 
     def test_partner_for_email_partner_with_user_raises(self):
         # A main profile partner that already has a user is an
@@ -327,6 +437,170 @@ class TestCyclosAuthOauth(TransactionComponentCase):
         )
         with self.assertRaises(AccessDenied):
             self.ResUsers._cyclos_partner_for_email("twin@example.test")
+
+    # --- reconciliation by Cyclos wallet ------------------------------------
+    #
+    # The OIDC ``sub`` is the Cyclos user id, which Odoo already stores as
+    # the wallet's ``cyclos_id``: the wallet identifies the member even when
+    # Cyclos does not expose the e-mail (product profile field disabled).
+
+    def _wallet(self, partner, cyclos_id=None, currency=None):
+        cyclos_id = cyclos_id or self.cyclos_uid
+        return self.ResPartnerBackend.create(
+            {
+                "partner_id": partner.id,
+                "alt_currency_id": (currency or self.cyclos_currency).id,
+                "cyclos_id": cyclos_id,
+                "name": f"cyclos:{cyclos_id}",
+                "cyclos_status": "active",
+            }
+        )
+
+    def _claims(self, **changes):
+        """Cyclos userinfo claims for ``self.cyclos_uid``, without e-mail
+        unless given."""
+        claims = {
+            "user_id": self.cyclos_uid,
+            "name": "Member",
+            "preferred_username": "407114",
+        }
+        claims.update(changes)
+        return claims
+
+    def _signin(self, claims):
+        return self.ResUsers._auth_oauth_signin(
+            self.provider.id, claims, dict(self.params)
+        )
+
+    def test_wallet_partner_without_user_gets_user_without_email_claim(self):
+        partner = self.ResPartner.create(
+            {"name": "Wally", "email": "wally@example.test"}
+        )
+        self._wallet(partner)
+
+        login = self._signin(self._claims())
+
+        user = self.ResUsers.search([("login", "=", login)])
+        self.assertEqual(user.partner_id, partner)
+        self.assertEqual(login, "wally@example.test")
+        self.assertEqual(user.oauth_uid, self.cyclos_uid)
+        self.assertEqual(user.oauth_provider_id, self.provider)
+
+    def test_wallet_partner_wins_over_email_partner(self):
+        wallet_partner = self.ResPartner.create(
+            {"name": "Owner", "email": "owner@example.test"}
+        )
+        self._wallet(wallet_partner)
+        self.ResPartner.create(
+            {"name": "Homonym", "email": "changed@example.test"}
+        )
+
+        login = self._signin(self._claims(email="changed@example.test"))
+
+        user = self.ResUsers.search([("login", "=", login)])
+        self.assertEqual(user.partner_id, wallet_partner)
+
+    def test_wallet_partner_single_user_is_linked(self):
+        user = self.ResUsers.create(
+            {"name": "Una", "login": "una-login", "email": "una@example.test"}
+        )
+        self._wallet(user.partner_id)
+
+        login = self._signin(self._claims())
+
+        self.assertEqual(login, "una-login")
+        user.invalidate_recordset()
+        self.assertEqual(user.oauth_uid, self.cyclos_uid)
+        self.assertEqual(user.oauth_provider_id, self.provider)
+
+    def test_wallet_partner_user_linked_elsewhere_raises(self):
+        user = self.ResUsers.create(
+            {
+                "name": "Vera",
+                "login": "vera@example.test",
+                "oauth_provider_id": self.provider.id,
+                "oauth_uid": "another-cyclos-identity",
+            }
+        )
+        self._wallet(user.partner_id)
+
+        with self.assertRaisesRegex(AccessDenied, "owner of the Cyclos wallet"):
+            self._signin(self._claims(email="vera@example.test"))
+
+    def test_wallet_on_two_partners_raises(self):
+        self._wallet(self.ResPartner.create({"name": "A", "email": "a@x.test"}))
+        self._wallet(self.ResPartner.create({"name": "B", "email": "b@x.test"}))
+
+        with self.assertRaisesRegex(AccessDenied, "owner of the Cyclos wallet"):
+            self._signin(self._claims(email="a@x.test"))
+
+    def test_duplicate_wallets_same_partner_ok(self):
+        partner = self.ResPartner.create(
+            {"name": "Twice", "email": "twice@example.test"}
+        )
+        self._wallet(partner)
+        self._wallet(partner)
+
+        login = self._signin(self._claims())
+
+        self.assertEqual(
+            self.ResUsers.search([("login", "=", login)]).partner_id, partner
+        )
+
+    def test_wallet_of_other_currency_ignored(self):
+        other_currency = self.ResAltCurrency.create(
+            {
+                "name": "Other Cyclos",
+                "ident": "othercyclos",
+                "active": True,
+                "engine": "cyclos",
+                "currency_unit_product_id": self.currency_unit_product.id,
+                "cyclos_server_url": "https://other-cyclos.example.test/api",
+            }
+        )
+        foreign = self.ResPartner.create(
+            {"name": "Foreign", "email": "foreign@example.test"}
+        )
+        self._wallet(foreign, currency=other_currency)
+        alice = self.ResPartner.create(
+            {"name": "Alice", "email": "alice@example.test"}
+        )
+
+        self._ask_confirmation()
+
+        self.assertTrue(self._link_requests(alice))
+        self.assertFalse(self._link_requests(foreign))
+
+    def test_wallet_partner_email_user_conflict_raises(self):
+        partner = self.ResPartner.create(
+            {"name": "Owner", "email": "owner@example.test"}
+        )
+        self._wallet(partner)
+        self.ResUsers.create(
+            {"name": "Someone else", "login": "taken@example.test"}
+        )
+
+        with self.assertRaisesRegex(AccessDenied, "owner of the Cyclos wallet"):
+            self._signin(self._claims(email="taken@example.test"))
+
+    def test_wallet_partner_without_any_email_raises(self):
+        self._wallet(self.ResPartner.create({"name": "Mute"}))
+
+        with self.assertRaisesRegex(AccessDenied, "owner of the Cyclos wallet"):
+            self._signin(self._claims())
+
+    def test_wallet_partner_several_users_raises(self):
+        partner = self.ResPartner.create(
+            {"name": "Shared", "email": "shared@example.test"}
+        )
+        for login in ("shared-1", "shared-2"):
+            self.ResUsers.create(
+                {"name": "Shared", "login": login, "partner_id": partner.id}
+            )
+        self._wallet(partner)
+
+        with self.assertRaisesRegex(AccessDenied, "owner of the Cyclos wallet"):
+            self._signin(self._claims(email="shared@example.test"))
 
     # --- backend creation ---------------------------------------------------
 

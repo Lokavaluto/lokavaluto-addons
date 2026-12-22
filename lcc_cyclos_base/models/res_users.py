@@ -69,8 +69,8 @@ class ResUsers(models.Model):
             validation["user_id"] = validation["preferred_username"]
         return validation
 
-    ## Cyclos OAuth login: reconcile with an existing Odoo user by e-mail,
-    ## and guarantee the ``res.partner.backend`` exists.
+    ## Cyclos OAuth login: reconcile with an existing Odoo user, and
+    ## guarantee the ``res.partner.backend`` exists.
     ##
     ## ``oauth_data`` is what the base module calls ``validation``: the
     ## verified OAuth identity claims (token validation response merged
@@ -80,9 +80,18 @@ class ResUsers(models.Model):
     ## ``(oauth_uid, provider)`` and silently creates a fresh user
     ## otherwise.  For Cyclos we want, in order:
     ##   1. an existing user already linked to this Cyclos identity, or
-    ##   2. an existing Odoo user with the same e-mail (then link it), or
-    ##   3. a freshly created user (base behaviour).
+    ##   2. the owner of the Cyclos wallet whose ``cyclos_id`` is this
+    ##      identity (the OIDC ``sub`` is the Cyclos user id): its user,
+    ##      or a new user on that partner, or
+    ##   3. an existing Odoo account (user, or partner without user) with
+    ##      the same e-mail: nothing is linked, the login is refused and
+    ##      the owner of the e-mail confirms by a link e-mailed to it
+    ##      (``cyclos.link.request``), or
+    ##   4. a freshly created user (base behaviour).
     ## then ensure the partner owns the Cyclos wallet backend.
+    ##
+    ## Step 2 does not need the e-mail claim, which Cyclos only sends when
+    ## the e-mail is an enabled profile field of the user's product.
     ##
     ## Every precondition specific to Cyclos fails loud rather than
     ## silently degrading to a half-configured account.  Non-Cyclos
@@ -118,17 +127,6 @@ class ResUsers(models.Model):
 
         oauth_uid = oauth_data["user_id"]
         email = oauth_data.get("email")
-        # A Cyclos login without a usable e-mail cannot be reconciled and
-        # would otherwise create a junk ``provider_<n>_user_<uid>`` account.
-        if not email:
-            raise AccessDenied(
-                _(
-                    "Cyclos OAuth login for %(uid)s returned no e-mail; "
-                    "the 'email' scope must be requested and the Cyclos "
-                    "user must have an e-mail."
-                )
-                % {"uid": oauth_uid}
-            )
 
         # 1. already linked to this Cyclos identity?
         oauth_user = self.search(
@@ -140,11 +138,36 @@ class ResUsers(models.Model):
                 % oauth_uid
             )
 
-        # 2. otherwise, reconcile by e-mail with an existing Odoo user
+        # 2. otherwise, the owner of the Cyclos wallet of this identity
         if not oauth_user:
-            candidates = self.search([("login", "=", email)]) or self.search(
-                [("email", "=", email)]
-            )
+            wallet_partner = self._cyclos_wallet_partner(alt_currency, oauth_uid)
+            if wallet_partner:
+                oauth_user = self._cyclos_user_for_wallet_partner(
+                    wallet_partner, provider_id, oauth_data, params
+                )
+
+        if not oauth_user:
+            # A Cyclos login without wallet nor usable e-mail cannot be
+            # reconciled and would otherwise create a junk
+            # ``provider_<n>_user_<uid>`` account.
+            if not email:
+                raise AccessDenied(
+                    _(
+                        "Cyclos OAuth login for %(uid)s returned no e-mail "
+                        "and matches no Cyclos wallet; the 'email' scope "
+                        "must be requested and the Cyclos user must have "
+                        "an e-mail."
+                    )
+                    % {"uid": oauth_uid}
+                )
+
+            # 3. an Odoo account with the Cyclos e-mail: an existing user,
+            # or else a pre-existing partner without user (e.g. a member
+            # without a login yet).  Anybody may put any e-mail on their
+            # Cyclos profile, so nothing is linked: the owner of the
+            # e-mail confirms by a link e-mailed to it, which binds the
+            # Cyclos account to the partner (step 2 of the next login).
+            candidates = self._cyclos_users_for_email(email)
             if len(candidates) > 1:
                 raise AccessDenied(
                     _(
@@ -153,52 +176,164 @@ class ResUsers(models.Model):
                     )
                     % email
                 )
-            if candidates:
-                oauth_user = candidates
-                oauth_user.write(
-                    {
-                        "oauth_provider_id": provider_id,
-                        "oauth_uid": oauth_uid,
-                    }
+            partner = candidates.partner_id or self._cyclos_partner_for_email(
+                email
+            )
+            if partner:
+                # ``email`` is the login or e-mail Odoo holds for that
+                # account: the searches above matched it exactly.
+                self.env["cyclos.link.request"].sudo()._cyclos_ask_confirmation(
+                    partner, alt_currency, oauth_data, email, params
                 )
-            else:
-                # 2.5. no user, but maybe a pre-existing partner with this
-                # e-mail (e.g. a member without a login yet): create the
-                # user *on that partner* instead of letting the base signup
-                # duplicate it.  Base ``signup(values, token)`` attaches the
-                # new user to the partner carrying the signup token; we
-                # inject that token in the OAuth ``state`` where the base
-                # ``_auth_oauth_signin`` expects it.
-                partner = self._cyclos_partner_for_email(email)
-                if partner:
-                    partner.sudo().signup_prepare()
-                    state = json.loads(params.get("state") or "{}")
-                    state["t"] = partner.sudo().signup_token
-                    params = dict(params, state=json.dumps(state))
-
-                # 3. fall back to the base create-user behaviour
-                login = super(ResUsers, self)._auth_oauth_signin(
-                    provider_id, oauth_data, params
-                )
-                oauth_user = self.search([("login", "=", login)])
-                if not oauth_user:
-                    raise AccessDenied(
-                        _(
-                            "Could not resolve the just-created Cyclos "
-                            "user %s."
-                        )
-                        % login
-                    )
-                if len(oauth_user) > 1:
-                    raise AccessDenied(
-                        _("Ambiguous login %(login)s: %(n)s users matched.")
-                        % {"login": login, "n": len(oauth_user)}
-                    )
+            # 4. otherwise the base create-user behaviour
+            oauth_user = self._cyclos_signup(provider_id, oauth_data, params, None)
 
         # By construction we now hold exactly one user.
         oauth_user.write({"oauth_access_token": params["access_token"]})
         oauth_user.sudo()._cyclos_ensure_wallet(alt_currency, oauth_uid)
         return oauth_user.login
+
+    @api.model
+    def _cyclos_users_for_email(self, email):
+        """Odoo users whose login, or else e-mail, is ``email``."""
+        return self.search([("login", "=", email)]) or self.search(
+            [("email", "=", email)]
+        )
+
+    @api.model
+    def _cyclos_wallet_partner(self, alt_currency, cyclos_owner_id):
+        """Return the partner owning the ``alt_currency`` wallet(s) whose
+        ``cyclos_id`` is ``cyclos_owner_id``, or an empty recordset.
+
+        Several wallets with that id are accepted only when they belong to
+        the same partner (duplicated imports exist); otherwise the identity
+        is ambiguous and we refuse to guess.
+        """
+        wallets = self.env["res.partner.backend"].sudo().search(
+            [
+                ("type", "=", "cyclos"),
+                ("alt_currency_id", "=", alt_currency.id),
+                ("cyclos_id", "=", cyclos_owner_id),
+            ]
+        )
+        partners = wallets.mapped("partner_id")
+        if len(partners) > 1:
+            raise AccessDenied(
+                _(
+                    "Cyclos identity %(uid)s is the owner of the Cyclos "
+                    "wallet of several partners (%(partners)s); cannot "
+                    "choose one."
+                )
+                % {
+                    "uid": cyclos_owner_id,
+                    "partners": partners.mapped("display_name"),
+                }
+            )
+        return partners
+
+    @api.model
+    def _cyclos_user_for_wallet_partner(self, partner, provider_id, oauth_data, params):
+        """Return the user to log in as ``partner``, the owner of the
+        Cyclos wallet of identity ``oauth_data["user_id"]``: its only user,
+        now linked to that identity, or a new user created on it.
+        """
+        oauth_uid = oauth_data["user_id"]
+        email = oauth_data.get("email")
+        if email:
+            others = self._cyclos_users_for_email(email).filtered(
+                lambda u: u.partner_id != partner
+            )
+            if others:
+                raise AccessDenied(
+                    _(
+                        "The Cyclos e-mail %(email)s belongs to user(s) "
+                        "%(logins)s, not to %(partner)s, the owner of the "
+                        "Cyclos wallet %(uid)s."
+                    )
+                    % {
+                        "email": email,
+                        "logins": others.mapped("login"),
+                        "partner": partner.display_name,
+                        "uid": oauth_uid,
+                    }
+                )
+
+        users = partner.with_context(active_test=False).user_ids
+        if len(users) > 1:
+            raise AccessDenied(
+                _(
+                    "%(partner)s, the owner of the Cyclos wallet %(uid)s, "
+                    "has several users (%(logins)s); cannot choose one."
+                )
+                % {
+                    "partner": partner.display_name,
+                    "uid": oauth_uid,
+                    "logins": users.mapped("login"),
+                }
+            )
+        if users:
+            if users.oauth_uid:
+                raise AccessDenied(
+                    _(
+                        "User %(login)s of %(partner)s, the owner of the "
+                        "Cyclos wallet %(uid)s, is already linked to another "
+                        "OAuth identity (%(other)s)."
+                    )
+                    % {
+                        "login": users.login,
+                        "partner": partner.display_name,
+                        "uid": oauth_uid,
+                        "other": users.oauth_uid,
+                    }
+                )
+            users.write({"oauth_provider_id": provider_id, "oauth_uid": oauth_uid})
+            return users
+
+        # The partner's own e-mail first: base signup writes the login
+        # e-mail on the partner, and Odoo's partner data stays the reference
+        # when the member changed the e-mail in Cyclos only.
+        login = partner.email or email
+        if not login:
+            raise AccessDenied(
+                _(
+                    "Neither Cyclos nor %(partner)s, the owner of the Cyclos "
+                    "wallet %(uid)s, gives an e-mail to use as login."
+                )
+                % {"partner": partner.display_name, "uid": oauth_uid}
+            )
+        return self._cyclos_signup(
+            provider_id, dict(oauth_data, email=login), params, partner
+        )
+
+    @api.model
+    def _cyclos_signup(self, provider_id, oauth_data, params, partner):
+        """Create the user of this Cyclos identity through the base
+        ``_auth_oauth_signin``, on ``partner`` when given.
+
+        Base ``signup(values, token)`` attaches the new user to the
+        partner carrying the signup token; we inject that token in the
+        OAuth ``state`` where the base ``_auth_oauth_signin`` expects it.
+        """
+        if partner:
+            partner.sudo().signup_prepare()
+            state = json.loads(params.get("state") or "{}")
+            state["t"] = partner.sudo().signup_token
+            params = dict(params, state=json.dumps(state))
+
+        login = super(ResUsers, self)._auth_oauth_signin(
+            provider_id, oauth_data, params
+        )
+        users = self.search([("login", "=", login)])
+        if not users:
+            raise AccessDenied(
+                _("Could not resolve the just-created Cyclos user %s.") % login
+            )
+        if len(users) > 1:
+            raise AccessDenied(
+                _("Ambiguous login %(login)s: %(n)s users matched.")
+                % {"login": login, "n": len(users)}
+            )
+        return users
 
     @api.model
     def _cyclos_partner_for_email(self, email):
@@ -242,59 +377,7 @@ class ResUsers(models.Model):
 
     def _cyclos_ensure_wallet(self, alt_currency, cyclos_owner_id):
         """Guarantee the user's partner owns the ``res.partner.backend``
-        for the Cyclos identity ``cyclos_owner_id`` (the wallet owner id
-        in Cyclos vocabulary).
-
-        A partner may legitimately own several wallets; we only check
-        whether the specific Cyclos owner id already has a backend:
-
-        - if it exists for this partner -> idempotent, return it;
-        - if it exists for a *different* partner -> integrity error, raise;
-        - otherwise -> create it.
-        """
+        for the Cyclos identity ``cyclos_owner_id``, see
+        ``res.partner._cyclos_ensure_wallet``."""
         self.ensure_one()
-        if not alt_currency:
-            raise AccessDenied(
-                _("No Cyclos currency to attach the wallet backend to.")
-            )
-
-        partner = self.partner_id
-        backend_obj = self.env["res.partner.backend"].sudo()
-
-        existing = backend_obj.search(
-            [
-                ("type", "=", "cyclos"),
-                ("alt_currency_id", "=", alt_currency.id),
-                ("cyclos_id", "=", cyclos_owner_id),
-            ]
-        )
-        if existing:
-            other_partner = existing.filtered(
-                lambda b: b.partner_id != partner
-            )
-            if other_partner:
-                raise AccessDenied(
-                    _(
-                        "Cyclos wallet %(cyclos)s is already attached to "
-                        "another partner (%(others)s) for currency "
-                        "%(currency)s."
-                    )
-                    % {
-                        "cyclos": cyclos_owner_id,
-                        "others": other_partner.mapped("partner_id.display_name"),
-                        "currency": alt_currency.name,
-                    }
-                )
-            return existing
-
-        # ``type`` is a related field on ``alt_currency_id.engine``; it is
-        # derived from the currency, not set explicitly.
-        return backend_obj.create(
-            {
-                "partner_id": partner.id,
-                "alt_currency_id": alt_currency.id,
-                "cyclos_id": cyclos_owner_id,
-                "cyclos_status": "active",
-                "name": "cyclos:{}".format(cyclos_owner_id),
-            }
-        )
+        return self.partner_id._cyclos_ensure_wallet(alt_currency, cyclos_owner_id)
