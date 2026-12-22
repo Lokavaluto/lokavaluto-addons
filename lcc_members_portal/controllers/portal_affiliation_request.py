@@ -78,6 +78,7 @@ class PortalOrganizationAffiliation(CustomerPortal):
         ["/affiliation/send_request"],
         type="http",
         auth="public",
+        methods=["POST"],
         website=True,
     )
     def send_affiliation_request(self, **kwargs):
