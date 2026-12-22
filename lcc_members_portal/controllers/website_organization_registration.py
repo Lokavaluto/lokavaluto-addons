@@ -141,6 +141,7 @@ class WebsiteOrganizationRegistration(http.Controller):
         ["/web/send_request"],
         type="http",
         auth="public",
+        methods=["POST"],
         website=True,
     )
     def send_registration_request(self, **kwargs):

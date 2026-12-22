@@ -128,6 +128,7 @@ class PortalOrganizationRenewal(CustomerPortal):
         ["/membership/organization_renewal_request"],
         type="http",
         auth="public",
+        methods=["POST"],
         website=True,
     )
     def send_renewal_request(self, **kwargs):
